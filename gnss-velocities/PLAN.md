@@ -24,8 +24,7 @@ Verifying). Not yet tried on a real phone.
   Bangladesh. With +0.333 Singapore moves 29 E / 7 S, India–Sunda is
   39 mm/yr toward N6°E (Panda et al. 2020: ~37, N11°E) and Myanmar–Sunda is
   ~23 mm/yr northward on the Sagaing fault (Lindsey et al. 2023: 20–23). So
-  the app uses **+0.333**; the published −0.333 is presumably ITRF relative to
-  Sunda. **Owner to confirm.**
+  the app uses **+0.333**. Confirmed by the owner (December 2026).
 - Uploaded files are assumed to be in ITRF2014 until the user changes "Frame
   of file"; the message after an upload says so.
 - Arrow length is in screen pixels per mm/yr, constant through zooms (the
