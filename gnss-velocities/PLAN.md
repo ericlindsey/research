@@ -1,6 +1,6 @@
 # GNSS velocities: plan
 
-## Status (v0.2)
+## Status (v0.3)
 
 Checked in headless Chromium at desktop and iPhone 13 sizes (see CLAUDE.md,
 Verifying). Not yet tried on a real phone.
@@ -8,8 +8,11 @@ Verifying). Not yet tried on a real phone.
 - Default data: Panda & Lindsey (2024) plus the Myanmar velocities of
   Lindsey et al. (2023), 918 sites, India-fixed; the popup names the source.
 - Frames: India (Panda et al. 2020), ITRF2014, Myanmar (Lindsey et al. 2023),
-  Sunda (Kreemer et al. 2014), Custom (pole lat/lon/rate sliders and boxes),
-  plus a translation (east/north) and "fix the frame on this site".
+  Sunda (Kreemer et al. 2014), Custom (pole lat/lon/rate sliders and boxes).
+- Fit a frame to the sites in a box you drag (weighted or not), with the
+  pole's 1σ, RMS residual and χ²/dof; the fitted sites get green rings.
+- Hold a site fixed: the frame moves to the nearest one that keeps it at
+  rest, and moving one pole slider sets the other two so it stays at rest.
 - Vector scale slider (log), 1σ / 95% error ellipses, hide sites with σ above
   a threshold, site names.
 - Hillshade computed in the browser from AWS Terrain Tiles; Natural Earth
@@ -33,6 +36,15 @@ Verifying). Not yet tried on a real phone.
   one consistent solution; at some Myanmar sites the two differ by 5–7 mm/yr
   (HTIS, WETL, SWBO), see `data/README.md`. **Owner: is that the right
   choice?** `--prefer panda` flips it.
+- **Frames as rotation vectors (v0.3).** All frame maths is linear in the
+  Cartesian rotation vector; the Euler pole is only the display. The
+  east/north translation was removed (not a frame change); "fix this site"
+  now picks a rotation instead.
+- **Fit uncertainties**: formal when weighted, but scaled by √(χ²/dof) when
+  that is above 1. The Lindsey et al. (2023) continuous sites have formal
+  sigmas of 0.01–0.03 mm/yr, so a weighted fit that includes them has
+  χ²/dof in the thousands and unscaled pole sigmas would be meaninglessly
+  small. Unweighted fits scale by the residual variance.
 - Uploaded files are assumed to be in ITRF2014 until the user changes "Frame
   of file"; the message after an upload says so.
 - Arrow length is in screen pixels per mm/yr, constant through zooms (the
@@ -50,6 +62,9 @@ Verifying). Not yet tried on a real phone.
       Is 42% of the screen for the sheet too much or too little?
 - [ ] Is the default vector scale sensible at the first view? (0.7 on phones)
 - [ ] Is tapping a site easy enough (26 px), and is the popup readable?
+- [ ] Box fit on the phone: tap the button, drag with one finger. Is the
+      hint in a good place, and is it clear you must zoom first?
+- [ ] Holding a site and dragging the pole sliders: does it feel natural?
 - [ ] Is the hillshade too strong or too faint at the zooms you use?
 - [ ] Upload a file from the phone (Files app): does it work?
 
@@ -60,9 +75,13 @@ Verifying). Not yet tried on a real phone.
 - Read uploads by header names (e.g. Lindsey's `Lon,Lat,Ve,Vn,Vu,Se,Sn,Su,Name`),
   not only by column order.
 - Choose which source datasets to show (checkboxes per paper).
-- Share a view by URL (frame, pole, translation, map view in the hash).
-- Show the Euler pole on the map; "best-fit pole to the sites in view" (fit a
-  rotation to the visible sites, like fixing a site but for a block).
+- Share a view by URL (frame, pole, fixed site, map view in the hash).
+- Show the Euler pole (and its error ellipse after a fit) on the map.
+- Box fit: lasso/polygon selection; add or remove single sites by tapping;
+  fit with a site held fixed (constrained least squares); let pinch-zoom
+  work while in box mode on phones.
+- An uncertainty floor or per-source scaling for weights (the tiny formal
+  sigmas of continuous sites dominate weighted fits).
 - Velocity profiles along a drawn line (parallel/perpendicular components).
 - Colour arrows by speed or by uncertainty; vertical velocities if a dataset has them.
 - Service worker for offline use of the app shell and data (tiles stay online).

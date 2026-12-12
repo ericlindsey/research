@@ -22,8 +22,11 @@
     <p>Horizontal GNSS velocities as arrows from each station, with their
     <b>error ellipses</b> at the arrow tips, in a <b>reference frame</b> you
     choose. Changing frame adds a rigid rotation of the Earth's surface about an
-    <b>Euler pole</b>; the optional translation shifts every arrow by the same
-    amount, which is useful to fix one site or look at a small area.</p>
+    <b>Euler pole</b>. <b>Fit a frame</b> to the sites in a box you drag: the
+    rotation that leaves them moving least (weighted least squares), shown with
+    its 1σ uncertainty. Or <b>hold one site fixed</b>: the frames that keep a
+    site at rest differ only by a spin about that site, so moving one pole
+    slider sets the other two.</p>
     <p><b>Default data</b> (918 sites, India-fixed): the GNSS velocity compilation of
     Panda, D. &amp; Lindsey, E. O. (2024), <i>J. Geophys. Res. Solid Earth</i>,
     <a href="https://doi.org/10.1029/2024JB029819" target="_blank" rel="noopener">doi:10.1029/2024JB029819</a>
@@ -59,15 +62,18 @@
       <div class="gtitle">Reference frame</div>
       <div class="seg" id="frameseg"></div>
       <div class="note" id="framenote"></div>
+      <div class="btnrow">
+        <button class="btn" id="boxfit">Fit a frame to sites in a box…</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="fitweighted"> Weight the fit by uncertainties</label>
+      <div class="msg" id="fitnote"></div>
       <details class="adv" id="poledetails">
-        <summary>Euler pole and translation</summary>
+        <summary>Euler pole</summary>
         <div class="sub">Pole of the frame relative to ITRF2014</div>
         <div id="polerows"></div>
-        <div class="sub">Translation subtracted from every site</div>
-        <div id="transrows"></div>
         <div class="fixrow" id="fixrow">
-          <span id="fixtext">Tap a site to fix the frame on it.</span>
-          <button class="btn small" id="clearfix">Clear</button>
+          <span id="fixtext">Tap a site to hold it fixed.</span>
+          <button class="btn small" id="clearfix">Release</button>
         </div>
       </details>
     </div>
@@ -110,6 +116,11 @@
       <div class="msg" id="datamsg"></div>
     </div>
   </div>
+</div>
+
+<div id="boxlayer" hidden>
+  <div id="selbox" hidden></div>
+  <div class="boxhint glass">Drag a box around the sites to fit <button class="btn small" id="boxcancel">Cancel</button></div>
 </div>
 
 <script src="vendor/leaflet/leaflet.js"></script>
