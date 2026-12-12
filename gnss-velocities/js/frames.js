@@ -25,7 +25,7 @@ export const PRESETS = [
   // Given to us as -0.333 deg/Myr; with that sign Sunda would move west in
   // ITRF2014. +0.333 gives Singapore ~29 mm/yr E, India-Sunda ~39 mm/yr N6E
   // at Bangladesh (Panda et al. 2020: ~37, N11E) and Myanmar-Sunda ~23 mm/yr N
-  // on the Sagaing fault (Lindsey et al. 2023: 20-23). See PLAN.md.
+  // on the Sagaing fault (Lindsey et al. 2023: 20-23). Confirmed; see PLAN.md.
   { id: 'sunda', name: 'Sunda', lat: 51.079, lon: -94.632, rate: 0.333,
     cite: 'Kreemer et al. (2014)', doi: '10.1002/2014GC005407' },
 ];

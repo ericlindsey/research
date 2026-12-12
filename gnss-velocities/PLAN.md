@@ -1,11 +1,12 @@
 # GNSS velocities: plan
 
-## Status (v0.1)
+## Status (v0.2)
 
 Checked in headless Chromium at desktop and iPhone 13 sizes (see CLAUDE.md,
 Verifying). Not yet tried on a real phone.
 
-- Default data: Panda & Lindsey (2024), 838 sites, India-fixed.
+- Default data: Panda & Lindsey (2024) plus the Myanmar velocities of
+  Lindsey et al. (2023), 918 sites, India-fixed; the popup names the source.
 - Frames: India (Panda et al. 2020), ITRF2014, Myanmar (Lindsey et al. 2023),
   Sunda (Kreemer et al. 2014), Custom (pole lat/lon/rate sliders and boxes),
   plus a translation (east/north) and "fix the frame on this site".
@@ -24,8 +25,14 @@ Verifying). Not yet tried on a real phone.
   Bangladesh. With +0.333 Singapore moves 29 E / 7 S, India–Sunda is
   39 mm/yr toward N6°E (Panda et al. 2020: ~37, N11°E) and Myanmar–Sunda is
   ~23 mm/yr northward on the Sagaing fault (Lindsey et al. 2023: 20–23). So
-  the app uses **+0.333**; the published −0.333 is presumably ITRF relative to
-  Sunda. **Owner to confirm.**
+  the app uses **+0.333**. Confirmed by the owner (December 2026).
+- **Merging Lindsey et al. (2023) into the default data**: the published
+  tables stay verbatim; `tools/merge-default.py` rotates Lindsey's ITRF2014
+  velocities to India-fixed and writes `data/default-velocities.csv`. For the
+  31 sites in both, the Lindsey et al. (2023) solution is kept, so Myanmar is
+  one consistent solution; at some Myanmar sites the two differ by 5–7 mm/yr
+  (HTIS, WETL, SWBO), see `data/README.md`. **Owner: is that the right
+  choice?** `--prefer panda` flips it.
 - Uploaded files are assumed to be in ITRF2014 until the user changes "Frame
   of file"; the message after an upload says so.
 - Arrow length is in screen pixels per mm/yr, constant through zooms (the
@@ -50,6 +57,9 @@ Verifying). Not yet tried on a real phone.
 
 - Uncertainty of the frame pole (pole covariance) propagated into the ellipses.
 - A custom pole for the *data* frame of uploads (now presets only).
+- Read uploads by header names (e.g. Lindsey's `Lon,Lat,Ve,Vn,Vu,Se,Sn,Su,Name`),
+  not only by column order.
+- Choose which source datasets to show (checkboxes per paper).
 - Share a view by URL (frame, pole, translation, map view in the hash).
 - Show the Euler pole on the map; "best-fit pole to the sites in view" (fit a
   rotation to the visible sites, like fixing a site but for a block).

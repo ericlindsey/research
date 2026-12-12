@@ -12,6 +12,8 @@ a { color: #6aa6ff; }
 .leaflet-popup-content { margin: 12px 14px; font-size: 13px; color: #1b1d24; min-width: 190px; }
 .pop b.site { font-size: 15px; }
 .pop .coords { color: #555; font-size: 12px; }
+.pop .src { color: #555; font-size: 12px; margin-bottom: 8px; }
+.pop .src:empty { display: none; }
 .pop table { border-collapse: collapse; margin: 6px 0; font-variant-numeric: tabular-nums; }
 .pop td { padding: 1px 8px 1px 0; }
 .pop td.n { text-align: right; }

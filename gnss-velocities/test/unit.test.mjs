@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PRESETS, poleToVector, vectorToPole, siteFactors, transform, ellipse, rotationVelocity } from '../js/frames.js';
-import { parseVelocities, unwrapLongitudes, toCSV } from '../js/data.js';
+import { parseVelocities, unwrapLongitudes, toCSV, siteKey } from '../js/data.js';
 
 const here = new URL('.', import.meta.url);
 const fixture = JSON.parse(readFileSync(new URL('fixtures/frames.json', here)));
@@ -16,6 +16,42 @@ test('bundled CSV parses: 838 sites, no bad lines', () => {
   assert.equal(d.site[0], '901');
   assert.ok(d.site.includes('BDRI#'), 'a # inside a site name is not a comment');
   assert.equal(d.hasRho, false);
+});
+
+test('default data: Panda & Lindsey (2024) plus Lindsey et al. (2023), deduplicated', () => {
+  const m = parseVelocities(readFileSync(new URL('../data/default-velocities.csv', here), 'utf8'));
+  assert.equal(m.bad.length, 0);
+  assert.equal(m.n, 918);
+  assert.ok(m.hasSource && !m.hasRho);
+  const nL = m.source.filter((x) => x === 'Lindsey et al. (2023)').length;
+  assert.equal(nL, 111);
+  assert.equal(m.n - nL, 838 - 31);
+  // no Panda site left that duplicates a Lindsey site (same name within ~1 km)
+  for (let i = 0; i < m.n; i++) {
+    for (let j = i + 1; j < m.n; j++) {
+      if (m.site[i] === m.site[j] && m.source[i] !== m.source[j]) {
+        const far = Math.abs(m.lat[i] - m.lat[j]) + Math.abs(m.lon[i] - m.lon[j]) > 0.02;
+        assert.ok(far, `duplicate ${m.site[i]}`);
+      }
+    }
+  }
+  // CHAU: two different places with one name, both kept
+  assert.equal(m.site.filter((x) => x === 'CHAU').length, 2);
+  // Lindsey rows: the published ITRF2014 values moved to India-fixed with the JS frames code
+  const L = readFileSync(new URL('../data/lindsey-2023-itrf14.csv', here), 'utf8').trim().split('\n').slice(1)
+    .map((ln) => ln.split(','));
+  const india = PRESETS[0];
+  const wI = poleToVector(india.lat, india.lon, india.rate);
+  let worst = 0;
+  for (const [lon, lat, ve, vn, , se, sn, , name] of L) {
+    const i = m.site.findIndex((s, k) => s === name && m.source[k] === 'Lindsey et al. (2023)');
+    assert.ok(i >= 0, name);
+    const out = { ve: new Float64Array(1), vn: new Float64Array(1) };
+    transform({ ve: [+ve], vn: [+vn] }, siteFactors([+lon], [+lat]), [0, 0, 0], wI, [0, 0], out);
+    worst = Math.max(worst, Math.abs(out.ve[0] - m.ve[i]), Math.abs(out.vn[0] - m.vn[i]));
+    assert.equal(m.se[i], +se); assert.equal(m.sn[i], +sn);
+  }
+  assert.ok(worst < 6e-5, `max difference ${worst} mm/yr (file rounds to 1e-4)`);
 });
 
 test('frame changes match the NumPy reference (every preset pair)', () => {
@@ -101,6 +137,16 @@ test('uploads: whitespace, header, comments, rho, bad lines, 0-360 longitudes', 
 test('unwrap keeps an ordinary network unchanged', () => {
   assert.deepEqual(unwrapLongitudes([70, 90, 100]), [70, 90, 100]);
   assert.deepEqual(unwrapLongitudes([-10, 350, 10]), [-10, -10, 10]);
+});
+
+test('source column and site keys', () => {
+  const d = parseVelocities('site,lon,lat,ve,vn,se,sn,rho,source\nA,1,2,3,4,0.5,0.5,,Paper One (2020)\nA,5,6,3,4,0.5,0.5,0.2,Two\n');
+  assert.deepEqual(d.source, ['Paper One (2020)', 'Two']);
+  assert.equal(d.hasRho, true);
+  assert.notEqual(siteKey(d, 0), siteKey(d, 1));
+  const back = parseVelocities(toCSV(d, d, 'x'));
+  assert.deepEqual(back.source, d.source);
+  assert.equal(parseVelocities('a 1 2 3 4 5 6').hasSource, false);
 });
 
 test('CSV export round-trips through the parser', () => {
