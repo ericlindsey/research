@@ -2,13 +2,13 @@
 
 /* global L */
 import { PRESETS, preset, poleToVector, siteFactors, transform } from './frames.js';
-import { parseVelocities, toCSV } from './data.js';
+import { parseVelocities, toCSV, siteKey } from './data.js';
 import { hillshadeLayer } from './hillshade.js';
 import { CanvasOverlay, basemapDrawer, velocityDrawer, hitTest, CONFIDENCE } from './layers.js';
 
 const DEFAULT_DATA = {
-  url: 'data/panda-lindsey-2024.csv',
-  name: 'Panda & Lindsey (2024)',
+  url: 'data/default-velocities.csv',
+  name: 'Panda & Lindsey (2024) + Lindsey et al. (2023)',
   frame: 'india',
 };
 const STORE = 'gnss-velocities/settings/v1';
@@ -21,7 +21,7 @@ const settings = Object.assign({
   frame: 'india',            // preset id or 'custom'
   pole: { lat: 50.82, lon: 9.28, rate: 0.538 },
   trans: [0, 0],             // mm/yr east, north
-  fixSite: null,             // site name the frame is fixed on (translation follows it)
+  fixSite: null,             // siteKey (name@lon,lat) the frame is fixed on (translation follows it)
   scale: PHONE ? 0.7 : 2,    // px per mm/yr (phones see a wider area per pixel)
   ellipses: true,
   conf: '1',
@@ -134,7 +134,7 @@ function update() {
   if (d && d.n) {
     const wData = frameVector(dataset.frame);
     const wFrame = poleToVector(settings.pole.lat, settings.pole.lon, settings.pole.rate);
-    let fix = settings.fixSite == null ? -1 : d.site.indexOf(settings.fixSite);
+    let fix = settings.fixSite == null ? -1 : findSite(d, settings.fixSite);
     if (settings.fixSite != null && fix < 0) settings.fixSite = null;
     if (fix >= 0) {
       // translation that brings the fixed site to rest after the rotation
@@ -158,6 +158,14 @@ function update() {
   save();
 }
 
+/** Index of the site with this key (name@lon,lat); a bare name (older settings) matches by name. */
+function findSite(d, key) {
+  if (!key.includes('@')) return d.site.indexOf(key);
+  for (let i = 0; i < d.n; i++) if (siteKey(d, i) === key) return i;
+  return -1;
+}
+const fixName = () => (settings.fixSite || '').split('@')[0];
+
 function frameLabel() {
   const fmt = (x, d) => (+x).toFixed(d);
   const p = settings.pole;
@@ -166,7 +174,7 @@ function frameLabel() {
   if (pr && pr.id === 'itrf14') s = 'ITRF2014';
   else if (pr) s = `${pr.name} fixed (${pr.cite})`;
   else s = `Custom pole ${fmt(p.lat, 2)}°N ${fmt(p.lon, 2)}°E ${fmt(p.rate, 3)}°/Myr`;
-  if (settings.fixSite != null) s += `, translated to fix ${settings.fixSite}`;
+  if (settings.fixSite != null) s += `, translated to fix ${fixName()}`;
   else if (settings.trans[0] || settings.trans[1]) {
     s += `, minus ${fmt(settings.trans[0], 1)} E ${fmt(settings.trans[1], 1)} N mm/yr`;
   }
@@ -313,7 +321,7 @@ function refreshControls() {
   $('dataframe').value = dataset.frame;
   $('framenote').textContent = 'Shown relative to: ' + frameLabel();
   $('fixtext').textContent = settings.fixSite != null
-    ? `Fixed on ${settings.fixSite}.` : 'Tap a site to fix the frame on it.';
+    ? `Fixed on ${fixName()}.` : 'Tap a site to fix the frame on it.';
   $('clearfix').hidden = settings.fixSite == null && !settings.trans[0] && !settings.trans[1];
   const d = draw.data;
   const shown = d && draw.visible ? draw.visible.reduce((a, b) => a + b, 0) : 0;
@@ -372,7 +380,7 @@ function popupContent(i) {
   const f = (x, n = 2) => (x < 0 ? '−' : '') + Math.abs(x).toFixed(n);
   const speed = Math.hypot(v.ve[i], v.vn[i]);
   const az = (Math.atan2(v.ve[i], v.vn[i]) * 180 / Math.PI + 360) % 360;
-  const fixed = settings.fixSite === d.site[i];
+  const fixed = settings.fixSite === siteKey(d, i);
   const el = document.createElement('div');
   el.className = 'pop';
   el.innerHTML = `<b class="site"></b> <span class="coords">${d.lon[i].toFixed(3)}°E, ${d.lat[i].toFixed(3)}°N</span>
@@ -381,10 +389,12 @@ function popupContent(i) {
       <tr><td>North</td><td class="n">${f(v.vn[i])}</td><td>± ${d.sn[i].toFixed(2)}</td></tr>
       <tr><td>Speed</td><td class="n">${speed.toFixed(2)}</td><td>mm/yr, toward ${az.toFixed(0)}°</td></tr>
     </table>
+    <div class="src"></div>
     <button class="${fixed ? 'off' : ''}">${fixed ? 'Unfix this site' : 'Fix the frame on this site'}</button>`;
   el.querySelector('.site').textContent = d.site[i];
+  el.querySelector('.src').textContent = d.source[i] ? `Source: ${d.source[i]}` : '';
   el.querySelector('button').addEventListener('click', () => {
-    settings.fixSite = fixed ? null : d.site[i];
+    settings.fixSite = fixed ? null : siteKey(d, i);
     if (fixed) settings.trans = [0, 0];
     update();
   });
@@ -449,7 +459,7 @@ function download() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const tag = settings.frame === 'custom' ? 'custom' : settings.frame;
-  a.download = `${dataset.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_')}_${tag}${settings.fixSite ? '_fix-' + settings.fixSite.replace(/\W+/g, '') : ''}.csv`;
+  a.download = `${dataset.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_')}_${tag}${settings.fixSite ? '_fix-' + fixName().replace(/\W+/g, '') : ''}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();

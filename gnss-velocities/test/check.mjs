@@ -47,7 +47,7 @@ const vel = (page, site) => page.evaluate((s) => {
 // ---- desktop
 {
   const { ctx, page } = await open({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  assert.equal(await page.evaluate(() => window.__gnss.draw.data.n), 838);
+  assert.equal(await page.evaluate(() => window.__gnss.draw.data.n), 918);
   const tiles = await page.locator('.hillshade canvas').count();
   assert.ok(tiles > 0, 'hillshade tiles drawn');
   // India frame: the data as given
@@ -71,6 +71,7 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.mouse.click(pt[0], pt[1]);
   await page.locator('.pop').waitFor();
   assert.equal(await page.locator('.pop .site').textContent(), 'HYDE');
+  assert.equal(await page.locator('.pop .src').textContent(), 'Source: Panda & Lindsey (2024)');
   await page.locator('.pop button').click();
   [e, n] = await vel(page, 'HYDE');
   assert.ok(Math.abs(e) < 1e-9 && Math.abs(n) < 1e-9, 'fixed site at rest');
@@ -81,11 +82,27 @@ const vel = (page, site) => page.evaluate((s) => {
   [e, n] = await vel(page, 'HYDE');
   assert.ok(Math.abs(e) < 1e-9 && Math.abs(n) < 1e-9, 'still at rest after pole change');
   await page.screenshot({ path: join(out, 'desktop-fixed.png') });
+  // two sites named CHAU: fixing the Myanmar one must not fix the other
+  const chau = await page.evaluate(() => {
+    const g = window.__gnss, d = g.draw.data;
+    const idx = d.site.map((s, i) => (s === 'CHAU' ? i : -1)).filter((i) => i >= 0);
+    const my = idx.find((i) => d.source[i].startsWith('Lindsey'));
+    g.settings.fixSite = `CHAU@${d.lon[my].toFixed(4)},${d.lat[my].toFixed(4)}`;
+    g.update();
+    return idx.map((i) => Math.hypot(g.draw.vel.ve[i], g.draw.vel.vn[i]) < 1e-9);
+  });
+  assert.deepEqual(chau.sort(), [false, true]);
+  await page.locator('#clearfix').click();
+  await page.getByRole('button', { name: 'Sunda' }).click();
+  await page.evaluate(() => window.__gnss.map.setView([20.5, 95.5], 6, { animate: false }));
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(out, 'desktop-myanmar-sunda.png') });
   // download
   const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#download').click()]);
   const text = await (await dl.createReadStream()).toArray().then((b) => Buffer.concat(b).toString());
   assert.match(text.split('\n')[1], /^site,lon,lat/);
-  assert.equal(text.trim().split('\n').length, 840);
+  assert.equal(text.trim().split('\n').length, 920);
+  assert.match(text, /\nSATG,.*,Lindsey et al\. \(2023\)\n/);
   // upload (with correlations)
   const csv = 'site lon lat ve vn se sn rho\nAAA 100 10 10 20 2 1 0.8\nBBB 102 12 -5 3 1 1 0\nbad line\n';
   await writeFile(join(out, 'upload.txt'), csv);
@@ -93,7 +110,7 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.waitForFunction(() => window.__gnss.draw.data.n === 2);
   assert.match(await page.locator('#datamsg').textContent(), /Loaded 2 sites with correlations\. Skipped 1 line/);
   await page.locator('#defaultdata').click();
-  await page.waitForFunction(() => window.__gnss.draw.data.n === 838);
+  await page.waitForFunction(() => window.__gnss.draw.data.n === 918);
   await ctx.close();
 }
 
