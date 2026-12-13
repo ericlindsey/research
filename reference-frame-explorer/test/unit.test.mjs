@@ -146,6 +146,43 @@ test('global data: the bundled MIDAS copy loads, stable plates are at rest in th
   }
 });
 
+test('China: Wang & Shen (2020) as in the source file, tied to the global data by the ws2020 frame', () => {
+  const raw = readFileSync(new URL('../data/wang-shen-2020.raw', here), 'utf8').trim().split('\n').map((l) => l.trim().split(/\s+/));
+  const c = parseVelocities(readFileSync(new URL('../data/china-wang-shen-2020.csv', here), 'utf8'));
+  assert.equal(c.n, raw.length);
+  assert.equal(c.bad.length, 0);
+  for (let i = 0; i < c.n; i++) {
+    const f = raw[i];
+    assert.equal(c.site[i], f[12].replace(/_GPS$/, ''));
+    assert.deepEqual([c.ve[i], c.vn[i], c.se[i], c.sn[i], c.rho[i]], [+f[2], +f[3], +f[6], +f[7], +f[8]], c.site[i]);
+  }
+  // shared stations (within 0.5 km, MIDAS series of 4+ years with sigma < 1): after the
+  // frame change both datasets agree to about the scatter of the fit (RMS 0.7 mm/yr)
+  const g = parseVelocities(readFileSync(new URL('../data/midas-igs20.csv', here), 'utf8'));
+  const ws = preset('ws2020');
+  const cv = transform(c, siteFactors(c.lon, c.lat), poleToVector(ws.lat, ws.lon, ws.rate), [0, 0, 0],
+    { ve: new Float64Array(c.n), vn: new Float64Array(c.n) });
+  const longG = [];
+  for (let j = 0; j < g.n; j++) {
+    const [t0, t1] = g.source[j].split(' ').pop().split('–').map(Number);
+    if (t1 - t0 >= 4 && Math.max(g.se[j], g.sn[j]) < 1) longG.push(j);
+  }
+  const de = [], dn = [];
+  for (let i = 0; i < c.n; i++) {
+    const cl = Math.cos(c.lat[i] * Math.PI / 180);
+    for (const j of longG) {
+      let dlon = g.lon[j] - c.lon[i];
+      dlon -= 360 * Math.round(dlon / 360);
+      if (111.2 * Math.hypot(dlon * cl, g.lat[j] - c.lat[i]) < 0.5) { de.push(g.ve[j] - cv.ve[i]); dn.push(g.vn[j] - cv.vn[i]); break; }
+    }
+  }
+  const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  assert.ok(de.length > 120, `${de.length} shared stations`);
+  assert.ok(Math.abs(median(de)) < 0.3 && Math.abs(median(dn)) < 0.3, `median difference ${median(de)}, ${median(dn)} mm/yr`);
+  const absd = de.map((x, k) => Math.hypot(x, dn[k]));
+  assert.ok(median(absd) < 0.8, `median |difference| ${median(absd)} mm/yr`);
+});
+
 test('IISC in ITRF2014 is about 42 E, 35 N mm/yr', () => {
   const d = parseVelocities(csv);
   const i = d.site.indexOf('IISC');
@@ -270,6 +307,12 @@ test('unwrap keeps an ordinary network unchanged', () => {
   assert.deepEqual(unwrapLongitudes([-10, 350, 10]), [-10, -10, 10]);
   // a network around the globe stays in -180..180
   assert.deepEqual(unwrapLongitudes([-180, -135, -90, -45, 0, 45, 90, 135, 520]), [-180, -135, -90, -45, 0, 45, 90, 135, 160]);
+});
+
+test('site keys carry the dataset when sites are combined', () => {
+  const d = { site: ['LHAS', 'LHAS'], lon: [91.104, 91.104], lat: [29.657, 29.657], tag: ['global', 'china'] };
+  assert.notEqual(siteKey(d, 0), siteKey(d, 1));
+  assert.equal(siteKey(d, 1), 'china:LHAS@91.1040,29.6570');
 });
 
 test('source column and site keys', () => {

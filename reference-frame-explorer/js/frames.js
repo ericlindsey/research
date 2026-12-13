@@ -106,8 +106,20 @@ export const PLATES = GSRM.map(([code, name, lat, lon, rate, mark = '']) => ({
   id: 'gsrm-' + code, code, name, lat, lon, rate, gsrm: true, ...PLATE_SOURCES[mark],
 })).sort((a, b) => a.name.localeCompare(b.name));
 
+// Frames that bundled data are given in, but not offered as display frames.
+// "ws2020": the stable-Eurasia frame of Wang & Shen (2020). The copy we have
+// does not say which Eurasia pole defines it, so this is the rotation that
+// best maps their velocities onto the NGL MIDAS IGS20 velocities at 141
+// shared stations (RMS 0.73 mm/yr; tools/convert-wang-shen.py --fit). It is
+// within 0.51 mm/yr of the GSRM v2.1 Eurasia pole at every China site.
+export const DATA_FRAMES = [
+  { id: 'ws2020', name: 'Eurasia (Wang & Shen 2020)', lat: 54.948, lon: -100.197, rate: 0.2501,
+    cite: 'Wang & Shen (2020), tied to NGL MIDAS IGS20', doi: '10.1029/2019JB018774' },
+];
+
 export function preset(id) {
-  return PRESETS.find((p) => p.id === id) || PLATES.find((p) => p.id === id) || null;
+  return PRESETS.find((p) => p.id === id) || PLATES.find((p) => p.id === id) ||
+    DATA_FRAMES.find((p) => p.id === id) || null;
 }
 
 // ------------------------------------------------------------ small vector algebra

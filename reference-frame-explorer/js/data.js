@@ -60,9 +60,12 @@ function splitLine(raw) {
   return f.map((s) => s.trim().replace(/^"(.*)"$/, '$1'));
 }
 
-/** A key for a site that stays unique when two sites share a name. */
+/**
+ * A key for a site that stays unique when two sites share a name, and when
+ * two datasets have the same station (d.tag: the dataset of each site).
+ */
 export function siteKey(d, i) {
-  return `${d.site[i]}@${d.lon[i].toFixed(4)},${d.lat[i].toFixed(4)}`;
+  return `${d.tag ? d.tag[i] + ':' : ''}${d.site[i]}@${d.lon[i].toFixed(4)},${d.lat[i].toFixed(4)}`;
 }
 
 /**
