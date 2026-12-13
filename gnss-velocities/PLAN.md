@@ -1,6 +1,6 @@
 # GNSS velocities: plan
 
-## Status (v0.4)
+## Status (v0.5)
 
 Checked in headless Chromium at desktop and iPhone 13 sizes (see CLAUDE.md,
 Verifying). Not yet tried on a real phone.
@@ -8,7 +8,11 @@ Verifying). Not yet tried on a real phone.
 - Default data: Panda & Lindsey (2024) plus the Myanmar velocities of
   Lindsey et al. (2023), 918 sites, India-fixed; the popup names the source.
 - Frames: India (Panda et al. 2020), ITRF2014, Myanmar (Lindsey et al. 2023),
-  Sunda (Kreemer et al. 2014), Custom (pole lat/lon/rate sliders and boxes).
+  Sunda (Kreemer et al. 2014), Custom (pole lat/lon/rate sliders and boxes),
+  and any of the 50 GSRM v2.1 plates (Kreemer et al. 2014) from a list.
+- Global data: "Global (NGL)" loads a bundled copy of NGL's MIDAS IGS20
+  velocities (21 887 sites, file of 2026-12-13); a raw MIDAS file can be
+  uploaded too. The choice of dataset is remembered.
 - Fit a frame to sites you choose (weighted or not), with the pole's 1σ,
   RMS residual and χ²/dof; the chosen sites get green rings. Choose them by
   dragging a box, drawing a shape around them, or tapping them one by one;
@@ -25,6 +29,40 @@ Verifying). Not yet tried on a real phone.
   frame; download the velocities in the current frame as CSV.
 
 ## Decisions
+
+- **Global data is a bundled copy, not fetched live (v0.5).** Asked for: load
+  `midas.IGS.txt` from geodesy.unr.edu dynamically. NGL's server sends no
+  `Access-Control-Allow-Origin` header (checked December 2026), so a browser
+  on github.io may not read it. Instead `tools/update-midas.py` converts it
+  to `data/midas-igs20.csv` (1.7 MB, 0.6 MB gzipped), the app loads that and
+  shows its date, and the upload reads a raw MIDAS file for the latest.
+  **Owner: how should the copy be refreshed?** By hand (run the script and
+  commit), or a scheduled GitHub Action that runs it, weekly say, and
+  commits (about 0.5 MB of git history per refresh; or deploys Pages from
+  an Action without committing). If NGL ever adds CORS, `loadDataset` can
+  fetch the URL directly.
+- **GSRM v2.1 poles from Kreemer's file, not the pasted table (v0.5).** The
+  table given to us (Kreemer et al. 2014) is the Pacific-fixed one (PA =
+  0, 0, 0). The poles relative to IGS08 are in GSRM's `poles.IGS08`
+  (geodesy.unr.edu/GSRM/), kept verbatim in `data/`; it equals `poles.PA`
+  plus the IGS08–Pacific pole given at the end of that file (to 0.001
+  mm/yr). The pasted table matches `poles.PA` except Arabia (longitude
+  −45.94 vs −44.94) and Yangtze (64.56, −82.47 vs 64.79, −82.64); MintPy's
+  copy of the paper's no-net-rotation table agrees with the file for both,
+  so those two pasted rows look like typos. (MintPy labels that NNR table
+  "IGS08".) The Sunda preset is the GSRM IGS08 Sunda pole rounded.
+- **IGS08 poles with IGS20 data.** ITRF2014's rotation rate is aligned to
+  ITRF2008's and ITRF2020's to ITRF2014's, so the frames share their
+  rotation and the poles apply as they are; translation rates differ by a
+  few tenths of a mm/yr. That is less than the spread between plate models:
+  GSRM v2.1 and ITRF2014-PMM differ by 0.5 mm/yr (Pacific) to 2–4 mm/yr
+  (North America, India) at most. NGL applies exactly these poles to its
+  IGS20 MIDAS velocities: the app reproduces its plate-fixed files to 0.001
+  mm/yr (23 354 site–plate pairs over 8 plates checked; only LSJ1, in the
+  NA and PA files, disagrees, by 33 and 53 mm/yr, apparently a different
+  solution for that site in NGL's files).
+- MIDAS lines with σ = 9999.999 m/yr (no uncertainty; 17 of 21 904) are
+  left out, as their ellipses would cover the map.
 
 - **Sunda pole sign.** The pole was given as (51.079°N, −94.632°E,
   −0.333°/Myr) wrt ITRF14. With the minus sign Sunda would move ~29 mm/yr
@@ -97,4 +135,8 @@ Verifying). Not yet tried on a real phone.
 - Velocity profiles along a drawn line (parallel/perpendicular components).
 - Colour arrows by speed or by uncertainty; vertical velocities if a dataset has them.
 - Service worker for offline use of the app shell and data (tiles stay online).
-- More presets (Eurasia, Australia, Arabia...) and other datasets.
+- Other datasets; the MIDAS vertical velocities (they are in the file).
+- Global data at world zoom is a mass of arrows: thin them by screen cell
+  (keep the smallest σ) when zoomed out, or show speed as colour?
+- MIDAS outliers (short or noisy series) draw very long arrows: a default
+  σ limit or a minimum duration for the global data?

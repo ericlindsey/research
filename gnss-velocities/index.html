@@ -36,15 +36,34 @@
     <a href="https://doi.org/10.1016/j.epsl.2023.118384" target="_blank" rel="noopener">doi:10.1016/j.epsl.2023.118384</a>,
     rotated from ITRF2014 with the India pole below. Where a site is in both,
     the Lindsey et al. (2023) solution is shown. Tap a site to see its source.</p>
+    <p><b>Global data</b> (about 22,000 sites, IGS20): the MIDAS velocities of the
+    <a href="https://geodesy.unr.edu/" target="_blank" rel="noopener">Nevada Geodetic Laboratory</a>,
+    Blewitt, G., Hammond, W. C. &amp; Kreemer, C. (2018), <i>Eos</i> 99,
+    <a href="https://doi.org/10.1029/2018EO104623" target="_blank" rel="noopener">doi:10.1029/2018EO104623</a>;
+    MIDAS: Blewitt, G., et al. (2016), <i>J. Geophys. Res. Solid Earth</i> 121,
+    <a href="https://doi.org/10.1002/2015JB012552" target="_blank" rel="noopener">doi:10.1002/2015JB012552</a>.
+    A copy of NGL's <code>midas.IGS.txt</code> is bundled (the date is shown when it
+    loads), as NGL's server does not let web pages read the file directly; for the
+    latest, download it from NGL and upload it here. IGS20 is used as ITRF2014:
+    the two frames do not rotate relative to each other.</p>
     <p><b>Frame poles</b> (relative to ITRF2014):
       India, Panda et al. (2020) <a href="https://doi.org/10.1029/2019TC006034" target="_blank" rel="noopener">doi</a>;
       Myanmar, Lindsey et al. (2023) <a href="https://doi.org/10.1016/j.epsl.2023.118384" target="_blank" rel="noopener">doi</a>;
       Sunda, Kreemer et al. (2014) <a href="https://doi.org/10.1002/2014GC005407" target="_blank" rel="noopener">doi</a>.
+      <b>Other plates</b>: the 50 plates of the Global Strain Rate Model v2.1,
+      Kreemer, C., Blewitt, G. &amp; Klein, E. C. (2014), <i>Geochem. Geophys. Geosyst.</i> 15,
+      <a href="https://doi.org/10.1002/2014GC005407" target="_blank" rel="noopener">doi:10.1002/2014GC005407</a>,
+      poles relative to IGS08 (the same rotation as ITRF2014); 6 of them are from Bird (2003)
+      <a href="https://doi.org/10.1029/2001GC000252" target="_blank" rel="noopener">doi</a>
+      and 8 from DeMets et al. (2010)
+      <a href="https://doi.org/10.1111/j.1365-246X.2009.04491.x" target="_blank" rel="noopener">doi</a>,
+      as in GSRM. These are the poles NGL uses for its plate-fixed velocities.
       Pole uncertainties are not propagated: ellipses show the data's own
       uncertainties.</p>
     <p><b>Your own data</b>: upload a CSV or text file with the columns
     <code>site, lon, lat, ve, vn, se, sn</code> (mm/yr, 1σ), optionally an
-    8th column with the east–north correlation. The file stays on your device.</p>
+    8th column with the east–north correlation, or a MIDAS velocity file from NGL
+    (e.g. <code>midas.IGS.txt</code>). The file stays on your device.</p>
     <p><b>Map</b>: hillshade computed in your browser from
     <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>
     (<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">data sources</a>:
@@ -62,6 +81,7 @@
     <div class="group">
       <div class="gtitle">Reference frame</div>
       <div class="seg" id="frameseg"></div>
+      <select id="plateselect" aria-label="Plate-fixed frame (GSRM v2.1)"></select>
       <div class="note" id="framenote"></div>
       <div class="sub">Fit a frame to sites you choose</div>
       <div class="btnrow">
@@ -114,6 +134,9 @@
       <div class="btnrow">
         <button class="btn" id="upload">Upload…</button>
         <button class="btn" id="defaultdata">Default data</button>
+        <button class="btn" id="globaldata">Global (NGL)</button>
+      </div>
+      <div class="btnrow">
         <button class="btn" id="download">Download CSV</button>
       </div>
       <input type="file" id="file" accept=".csv,.txt,.dat,.vel,.tsv,text/plain,text/csv" hidden>

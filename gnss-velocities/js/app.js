@@ -1,16 +1,25 @@
 // GNSS velocities: the page controller. Map, controls, frames, data, popups.
 
 /* global L */
-import { PRESETS, preset, poleToVector, vectorToPole, poleSigmas, siteFactors, transform, fitRotation,
+import { PRESETS, PLATES, preset, poleToVector, vectorToPole, poleSigmas, siteFactors, transform, fitRotation,
   fixedLine, projectOnLine, solveOnLine } from './frames.js';
 import { parseVelocities, toCSV, siteKey } from './data.js';
 import { hillshadeLayer } from './hillshade.js';
 import { CanvasOverlay, basemapDrawer, velocityDrawer, hitTest, pointInPolygon, CONFIDENCE } from './layers.js';
 
-const DEFAULT_DATA = {
-  url: 'data/default-velocities.csv',
-  name: 'Panda & Lindsey (2024) + Lindsey et al. (2023)',
-  frame: 'india',
+const DATASETS = {
+  default: {
+    url: 'data/default-velocities.csv',
+    name: 'Panda & Lindsey (2024) + Lindsey et al. (2023)',
+    frame: 'india',
+  },
+  // NGL sends no CORS header, so the browser cannot read geodesy.unr.edu
+  // directly: this is a copy made by tools/update-midas.py (IGS20, used as ITRF2014)
+  global: {
+    url: 'data/midas-igs20.csv',
+    name: 'NGL MIDAS, IGS20 (global)',
+    frame: 'itrf14',
+  },
 };
 const STORE = 'gnss-velocities/settings/v1';
 const PHONE = window.matchMedia('(max-width: 640px)').matches;
@@ -19,7 +28,8 @@ const $ = (id) => document.getElementById(id);
 // ------------------------------------------------------------------ state
 
 const settings = Object.assign({
-  frame: 'india',            // preset id or 'custom'
+  frame: 'india',            // preset or plate id, or 'custom'
+  data: 'default',           // which bundled dataset: 'default' or 'global'
   pole: { lat: 50.82, lon: 9.28, rate: 0.538 },
   fixSite: null,             // siteKey (name@lon,lat) of the site the frame holds at rest
   fitWeighted: true,         // weight the box fit by the sites' uncertainties
@@ -34,6 +44,7 @@ const settings = Object.assign({
   view: null,                // {lat, lon, zoom}
 }, load());
 if (!preset(settings.frame) && settings.frame !== 'custom') settings.frame = 'india';
+if (!DATASETS[settings.data]) settings.data = 'default';
 delete settings.trans;       // v0.2 had a translation; it is not a frame change
 
 const draw = {               // what the velocity layer reads
@@ -41,7 +52,7 @@ const draw = {               // what the velocity layer reads
   maxSigma: Infinity, siteNames: settings.siteNames, selected: null, fixSite: null, fitSet: null,
 };
 let fit = null;              // the sites chosen for a fit: {idx, res, held}, until the frame changes
-let dataset = { name: '', frame: DEFAULT_DATA.frame, isDefault: true };
+let dataset = { name: '', frame: DATASETS[settings.data].frame, key: settings.data };
 let factors = null;
 
 function load() {
@@ -415,6 +426,7 @@ function frameLabel() {
   let s;
   const pr = preset(settings.frame);
   if (pr && pr.id === 'itrf14') s = 'ITRF2014';
+  else if (pr && pr.gsrm) s = `${pr.name} fixed (GSRM v2.1, ${pr.cite})`;
   else if (pr) s = `${pr.name} fixed (${pr.cite})`;
   else {
     s = `${fit && fit.res ? `Best fit to ${fit.res.n} sites` : 'Custom pole'}: ${fmt(p.lat, 2)}°N ${fmt(p.lon, 2)}°E ${fmt(p.rate, 3)}°/Myr`;
@@ -481,6 +493,10 @@ function buildControls() {
     b.addEventListener('click', () => selectFrame(p.id));
     seg.appendChild(b);
   }
+  const ps = $('plateselect');
+  ps.add(new Option('Other plate (GSRM v2.1)…', ''));
+  for (const p of PLATES) ps.add(new Option(`${p.name} (${p.code})`, p.id));
+  ps.addEventListener('change', () => { if (ps.value) selectFrame(ps.value); });
   const custom = (key) => (v) => setPoleValue(key, v);
   const poleRows = $('polerows');
   refreshers.push(sliderRow(poleRows, { key: 'lat', label: 'Lat', unit: '°N', smin: -90, smax: 90, sstep: 0.01,
@@ -490,7 +506,7 @@ function buildControls() {
     nstep: 0.001, min: -360, max: 360, get: () => settings.pole.lon, set: custom('lon'),
     format: (v) => +v.toFixed(3) }));
   refreshers.push(sliderRow(poleRows, { key: 'rate', label: 'Rate', unit: '°/Myr', smin: -1.5, smax: 1.5, sstep: 0.001,
-    nstep: 0.001, min: -10, max: 10, get: () => settings.pole.rate, set: custom('rate'),
+    nstep: 0.001, min: -30, max: 30, get: () => settings.pole.rate, set: custom('rate'),
     format: (v) => +v.toFixed(4) }));
   $('clearfix').addEventListener('click', releaseSite);
   $('boxfit').addEventListener('click', () => startDraw('box'));
@@ -522,11 +538,16 @@ function buildControls() {
 
   // data
   const df = $('dataframe');
-  for (const p of PRESETS) df.add(new Option(p.id === 'itrf14' ? 'ITRF2014' : `${p.name} fixed (${p.cite})`, p.id));
+  for (const p of PRESETS) df.add(new Option(p.id === 'itrf14' ? 'ITRF2014 (or IGS20)' : `${p.name} fixed (${p.cite})`, p.id));
+  const og = document.createElement('optgroup');
+  og.label = 'Plate fixed (GSRM v2.1)';
+  for (const p of PLATES) og.appendChild(new Option(`${p.name} fixed (${p.code})`, p.id));
+  df.appendChild(og);
   df.addEventListener('change', () => { dataset.frame = df.value; if (fit) refit(); else update(); });
   $('upload').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', onFile);
-  $('defaultdata').addEventListener('click', () => loadDefault(true));
+  $('defaultdata').addEventListener('click', () => loadDataset('default', true));
+  $('globaldata').addEventListener('click', () => loadDataset('global', false));
   $('download').addEventListener('click', download);
 
   // panel
@@ -552,6 +573,9 @@ function buildControls() {
 
 function refreshControls() {
   for (const b of $('frameseg').children) b.classList.toggle('active', b.dataset.id === settings.frame);
+  const plate = PLATES.some((p) => p.id === settings.frame);
+  $('plateselect').value = plate ? settings.frame : '';
+  $('plateselect').classList.toggle('active', plate);
   for (const r of refreshers) r();
   $('ellipses').checked = settings.ellipses;
   $('conf').value = settings.conf;
@@ -569,7 +593,9 @@ function refreshControls() {
   const d = draw.data;
   const shown = d && draw.visible ? draw.visible.reduce((a, b) => a + b, 0) : 0;
   $('datanote').textContent = d
-    ? `${dataset.name}: ${d.n} sites${shown < d.n ? `, ${shown} in view` : ''}.` : 'Loading…';
+    ? `${dataset.name}: ${d.n.toLocaleString('en')} sites${shown < d.n ? `, ${shown.toLocaleString('en')} in view` : ''}.` : 'Loading…';
+  $('defaultdata').classList.toggle('active', dataset.key === 'default');
+  $('globaldata').classList.toggle('active', dataset.key === 'global');
 }
 
 // ------------------------------------------------------------------ legend
@@ -656,29 +682,37 @@ function refreshPopup() {
 
 // ------------------------------------------------------------------ data
 
-function setData(d, name, frame, isDefault) {
+function setData(d, name, frame, key) {
   draw.data = d;
   draw.vel = { ve: new Float64Array(d.n), vn: new Float64Array(d.n) };
   draw.selected = null;
   clearFit();
   if (popup) map.closePopup(popup);
   factors = siteFactors(d.lon, d.lat);
-  dataset = { name, frame, isDefault };
+  dataset = { name, frame, key };
   update();
 }
 
-async function loadDefault(fit) {
-  const msg = $('datamsg');
+/** Load a bundled dataset ('default' or 'global'); `fit` zooms the map to it. */
+async function loadDataset(key, fit) {
+  const msg = $('datamsg'), ds = DATASETS[key];
+  msg.textContent = key === 'global' ? 'Loading the global velocities (0.6 MB)…' : '';
+  msg.className = 'msg';
   try {
-    const r = await fetch(DEFAULT_DATA.url);
+    const r = await fetch(ds.url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const d = parseVelocities(await r.text());
-    setData(d, DEFAULT_DATA.name, DEFAULT_DATA.frame, true);
-    msg.textContent = '';
-    msg.className = 'msg';
+    const text = await r.text();
+    const d = parseVelocities(text);
+    setData(d, ds.name, ds.frame, key);
+    settings.data = key;
+    save();
+    const dated = (text.match(/file dated (\d{4}-\d\d-\d\d)/) || [])[1];
+    msg.textContent = key === 'global'
+      ? `NGL MIDAS velocities of ${dated || 'the bundled date'}; IGS20, used as ITRF2014. Zoom in to see arrows clearly.`
+      : '';
     if (fit) fitData();
   } catch (err) {
-    msg.textContent = `Could not load the default data (${err.message}).`;
+    msg.textContent = `Could not load the ${key === 'global' ? 'global' : 'default'} data (${err.message}).`;
     msg.className = 'msg err';
   }
 }
@@ -692,10 +726,12 @@ async function onFile(e) {
     const d = parseVelocities(await file.text());
     if (!d.n) throw new Error('no rows with the columns site, lon, lat, ve, vn, se, sn');
     // uploaded solutions are most often in ITRF; the user can change it
-    setData(d, file.name, 'itrf14', false);
-    fitData();
+    setData(d, file.name, 'itrf14', 'upload');
+    if (d.format !== 'midas') fitData();
     const bad = d.bad.length ? ` Skipped ${d.bad.length} line${d.bad.length > 1 ? 's' : ''} (first: line ${d.bad[0].line}, ${d.bad[0].reason}).` : '';
-    msg.textContent = `Loaded ${d.n} sites${d.hasRho ? ' with correlations' : ''}.${bad} Set “Frame of file” to the frame the velocities are in.`;
+    msg.textContent = d.format === 'midas'
+      ? `Read ${d.n} sites from a MIDAS file.${bad} Its frame is taken as ITRF2014 (right for IGS14 and IGS20; change “Frame of file” for a plate-fixed MIDAS file).`
+      : `Loaded ${d.n} sites${d.hasRho ? ' with correlations' : ''}.${bad} Set “Frame of file” to the frame the velocities are in.`;
     msg.className = 'msg';
   } catch (err) {
     msg.textContent = `Could not read ${file.name}: ${err.message}.`;
@@ -720,7 +756,7 @@ function download() {
 
 buildControls();
 update();
-loadDefault(!settings.view);
+loadDataset(settings.data, !settings.view);
 map.on('moveend', refreshControls);
 
 // test hook (read-only use by test/check.mjs)
