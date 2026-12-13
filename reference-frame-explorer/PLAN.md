@@ -1,4 +1,4 @@
-# GNSS velocities: plan
+# Reference frame explorer: plan
 
 ## Status (v0.5)
 

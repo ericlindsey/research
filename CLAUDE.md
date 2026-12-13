@@ -12,7 +12,8 @@ app lives in its own top-level folder and is fully self-contained, as in the
 /                  repo root: README, LICENSE, this file
 /index.html        landing page for GitHub Pages, linking each app (and VisualQuakes, a separate repo)
 /img/              images for the landing page (icons for apps hosted elsewhere)
-/gnss-velocities/  GNSS velocity map with switchable reference frames (see its CLAUDE.md and PLAN.md)
+/reference-frame-explorer/  GNSS velocity map with switchable reference frames (see its CLAUDE.md and PLAN.md)
+/gnss-velocities/  a redirect to reference-frame-explorer/ (the app's old name), for old links
 ```
 
 ## Conventions for every app

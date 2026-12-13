@@ -1,4 +1,4 @@
-// GNSS velocities: the page controller. Map, controls, frames, data, popups.
+// Reference frame explorer: the page controller. Map, controls, frames, data, popups.
 
 /* global L */
 import { PRESETS, PLATES, preset, poleToVector, vectorToPole, poleSigmas, siteFactors, transform, fitRotation,
@@ -21,7 +21,8 @@ const DATASETS = {
     frame: 'itrf14',
   },
 };
-const STORE = 'gnss-velocities/settings/v1';
+const STORE = 'reference-frame-explorer/settings/v1';
+const OLD_STORE = 'gnss-velocities/settings/v1'; // the app's name until v0.6
 const PHONE = window.matchMedia('(max-width: 640px)').matches;
 const $ = (id) => document.getElementById(id);
 
@@ -56,7 +57,7 @@ let dataset = { name: '', frame: DATASETS[settings.data].frame, key: settings.da
 let factors = null;
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(STORE) || localStorage.getItem(OLD_STORE)) || {}; } catch { return {}; }
 }
 let saveTimer = 0;
 function save() {
@@ -760,4 +761,4 @@ loadDataset(settings.data, !settings.view);
 map.on('moveend', refreshControls);
 
 // test hook (read-only use by test/check.mjs)
-window.__gnss = { map, settings, draw, update, selectFrame, get dataset() { return dataset; }, get fit() { return fit; }, CONFIDENCE };
+window.__app = { map, settings, draw, update, selectFrame, get dataset() { return dataset; }, get fit() { return fit; }, CONFIDENCE };

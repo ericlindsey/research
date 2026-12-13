@@ -1,4 +1,4 @@
-# GNSS velocities
+# Reference frame explorer
 
 An interactive map of horizontal GNSS velocities (arrows with error
 ellipses) whose reference frame can be changed live: presets (India, ITRF2014,
@@ -114,7 +114,8 @@ translucent panel (bottom sheet on phones), in the style of
    - Legend (a Leaflet control): a round-valued arrow, ellipse confidence and
      the frame. Phones: legend and scale top-left, attribution top-right,
      no zoom buttons (pinch).
-4. **Settings** are saved in localStorage (`gnss-velocities/settings/v1`),
+4. **Settings** are saved in localStorage (`reference-frame-explorer/settings/v1`;
+   read from the old `gnss-velocities/settings/v1` if missing),
    including the map view and which bundled dataset is shown (`data`:
    `default` or `global`). Uploaded data is not saved.
 

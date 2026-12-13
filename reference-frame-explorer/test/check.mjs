@@ -34,20 +34,20 @@ async function open(contextOpts) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(url);
-  await page.waitForFunction(() => window.__gnss?.draw.data?.n > 0);
+  await page.waitForFunction(() => window.__app?.draw.data?.n > 0);
   await page.waitForLoadState('networkidle').catch(() => {});
   await page.waitForTimeout(800);
   return { ctx, page };
 }
 const vel = (page, site) => page.evaluate((s) => {
-  const g = window.__gnss, i = g.draw.data.site.indexOf(s);
+  const g = window.__app, i = g.draw.data.site.indexOf(s);
   return [g.draw.vel.ve[i], g.draw.vel.vn[i]];
 }, site);
 
 // ---- desktop
 {
   const { ctx, page } = await open({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  assert.equal(await page.evaluate(() => window.__gnss.draw.data.n), 918);
+  assert.equal(await page.evaluate(() => window.__app.draw.data.n), 918);
   const tiles = await page.locator('.hillshade canvas').count();
   assert.ok(tiles > 0, 'hillshade tiles drawn');
   // India frame: the data as given
@@ -62,7 +62,7 @@ const vel = (page, site) => page.evaluate((s) => {
   // tap a site, fix the frame on it
   await page.getByRole('button', { name: 'Myanmar' }).click();
   const pt = await page.evaluate(() => {
-    const g = window.__gnss, i = g.draw.data.site.indexOf('HYDE');
+    const g = window.__app, i = g.draw.data.site.indexOf('HYDE');
     g.map.setView([g.draw.data.lat[i], g.draw.data.lon[i]], 6, { animate: false });
     const p = g.map.latLngToContainerPoint([g.draw.data.lat[i], g.draw.data.lon[i]]);
     return [p.x, p.y];
@@ -80,7 +80,7 @@ const vel = (page, site) => page.evaluate((s) => {
   await atRest('held fixed');
   assert.match(await page.locator('#framenote').textContent(), /holding HYDE fixed/);
   // each pole slider: it takes the value, the other two follow, the site stays at rest
-  const pole = () => page.evaluate(() => ({ ...window.__gnss.settings.pole }));
+  const pole = () => page.evaluate(() => ({ ...window.__app.settings.pole }));
   for (const [key, value] of [['lat', '20'], ['lon', '100'], ['rate', '0.6']]) {
     const before = await pole();
     await page.locator(`#r-${key}`).fill(value);
@@ -90,11 +90,11 @@ const vel = (page, site) => page.evaluate((s) => {
     assert.ok(others.some((k) => Math.abs(after[k] - before[k]) > 1e-6), `${key}: others follow`);
     await atRest(`after ${key}`);
   }
-  assert.equal(await page.evaluate(() => window.__gnss.settings.frame), 'custom');
+  assert.equal(await page.evaluate(() => window.__app.settings.frame), 'custom');
   await page.screenshot({ path: join(out, 'desktop-fixed.png') });
   // two sites named CHAU: fixing the Myanmar one must not fix the other
   const chau = await page.evaluate(() => {
-    const g = window.__gnss, d = g.draw.data;
+    const g = window.__app, d = g.draw.data;
     const idx = d.site.map((s, i) => (s === 'CHAU' ? i : -1)).filter((i) => i >= 0);
     const my = idx.find((i) => d.source[i].startsWith('Lindsey'));
     g.settings.fixSite = `CHAU@${d.lon[my].toFixed(4)},${d.lat[my].toFixed(4)}`;
@@ -104,23 +104,23 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.deepEqual(chau.sort(), [false, true]);
   await page.locator('#clearfix').click();
   await page.getByRole('button', { name: 'Sunda' }).click();
-  await page.evaluate(() => window.__gnss.map.setView([20.5, 95.5], 6, { animate: false }));
+  await page.evaluate(() => window.__app.map.setView([20.5, 95.5], 6, { animate: false }));
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(out, 'desktop-myanmar-sunda.png') });
   // fit a frame to the sites in a box (east of the Sagaing fault, on Sunda)
   const corners = await page.evaluate(() => {
-    const m = window.__gnss.map;
+    const m = window.__app.map;
     return [m.latLngToContainerPoint([21.5, 96.2]), m.latLngToContainerPoint([16.0, 98.0])].map((p) => [p.x, p.y]);
   });
   const boxRms = () => page.evaluate(() => {
-    const g = window.__gnss, d = g.draw.data;
+    const g = window.__app, d = g.draw.data;
     const idx = [];
     for (let i = 0; i < d.n; i++) if (d.lon[i] >= 96.2 && d.lon[i] <= 98 && d.lat[i] >= 16 && d.lat[i] <= 21.5 && g.draw.visible[i]) idx.push(i);
     return [idx.length, Math.sqrt(idx.reduce((a, i) => a + g.draw.vel.ve[i] ** 2 + g.draw.vel.vn[i] ** 2, 0) / idx.length)];
   });
-  const fitCount = () => page.evaluate(() => (window.__gnss.fit ? window.__gnss.fit.idx.length : 0));
+  const fitCount = () => page.evaluate(() => (window.__app.fit ? window.__app.fit.idx.length : 0));
   const sitePt = (name) => page.evaluate((nm) => {
-    const g = window.__gnss, d = g.draw.data, i = d.site.indexOf(nm);
+    const g = window.__app, d = g.draw.data, i = d.site.indexOf(nm);
     const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
     return [p.x, p.y];
   }, name);
@@ -172,11 +172,11 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.equal(await fitCount(), 0);
   // draw a shape (a triangle over the western Myanmar sites)
   const tri = await page.evaluate(() => {
-    const m = window.__gnss.map;
+    const m = window.__app.map;
     return [[22.5, 93.8], [22.5, 95.8], [17.0, 95.0]].map(([la, lo]) => { const p = m.latLngToContainerPoint([la, lo]); return [p.x, p.y]; });
   });
   const nTri = await page.evaluate((poly) => {
-    const g = window.__gnss, d = g.draw.data;
+    const g = window.__app, d = g.draw.data;
     const inside = (x, y) => { // independent even-odd test
       let c = false;
       for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -217,7 +217,7 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.ok(Math.hypot(se, sn) < 1e-9, 'one tapped site is held fixed');
   await page.mouse.click(...(await sitePt('KYAI')));
   assert.match(await page.locator('#fitnote').textContent(), /^Best fit to 2 sites/);
-  assert.equal(await page.evaluate(() => window.__gnss.settings.fixSite), null);
+  assert.equal(await page.evaluate(() => window.__app.settings.fixSite), null);
   await page.mouse.click(...(await sitePt('KYAI')));
   [se, sn] = await vel(page, 'SATG');
   assert.ok(Math.hypot(se, sn) < 1e-9, 'back to one site: held fixed again');
@@ -232,19 +232,19 @@ const vel = (page, site) => page.evaluate((s) => {
   const csv = 'site lon lat ve vn se sn rho\nAAA 100 10 10 20 2 1 0.8\nBBB 102 12 -5 3 1 1 0\nbad line\n';
   await writeFile(join(out, 'upload.txt'), csv);
   await page.locator('#file').setInputFiles(join(out, 'upload.txt'));
-  await page.waitForFunction(() => window.__gnss.draw.data.n === 2);
+  await page.waitForFunction(() => window.__app.draw.data.n === 2);
   assert.match(await page.locator('#datamsg').textContent(), /Loaded 2 sites with correlations\. Skipped 1 line/);
   // a raw NGL MIDAS file uploads too (27 columns, m/yr)
   await page.locator('#file').setInputFiles(join(root, 'test', 'fixtures', 'midas-sample.txt'));
-  await page.waitForFunction(() => window.__gnss.draw.data.n === 33);
+  await page.waitForFunction(() => window.__app.draw.data.n === 33);
   assert.match(await page.locator('#datamsg').textContent(), /^Read 33 sites from a MIDAS file\. Skipped 1 line .*no uncertainty/);
-  assert.equal(await page.evaluate(() => window.__gnss.dataset.frame), 'itrf14');
+  assert.equal(await page.evaluate(() => window.__app.dataset.frame), 'itrf14');
   await page.locator('#defaultdata').click();
-  await page.waitForFunction(() => window.__gnss.draw.data.n === 918);
+  await page.waitForFunction(() => window.__app.draw.data.n === 918);
 
   // global data (bundled NGL MIDAS copy) and the GSRM plate frames
   await page.locator('#globaldata').click();
-  await page.waitForFunction(() => window.__gnss.draw.data.n > 20000);
+  await page.waitForFunction(() => window.__app.draw.data.n > 20000);
   assert.match(await page.locator('#datanote').textContent(), /^NGL MIDAS, IGS20 \(global\): [\d,]+ sites/);
   assert.match(await page.locator('#datamsg').textContent(), /^NGL MIDAS velocities of \d{4}-\d\d-\d\d/);
   assert.equal(await page.locator('#dataframe').inputValue(), 'itrf14');
@@ -256,10 +256,10 @@ const vel = (page, site) => page.evaluate((s) => {
   [e, n] = await vel(page, 'IISC');
   assert.ok(Math.hypot(e, n) > 10, `IISC on Australia ${e},${n}`);
   // 20 000 sites stay quick to draw (closePath and ellipse() made this take a second)
-  await page.evaluate(() => window.__gnss.map.setView([20, 100], 3, { animate: false }));
-  const ms = await page.evaluate(() => { const g = window.__gnss, t = performance.now(); for (let k = 0; k < 3; k++) g.update(); return (performance.now() - t) / 3; });
+  await page.evaluate(() => window.__app.map.setView([20, 100], 3, { animate: false }));
+  const ms = await page.evaluate(() => { const g = window.__app, t = performance.now(); for (let k = 0; k < 3; k++) g.update(); return (performance.now() - t) / 3; });
   assert.ok(ms < 300, `redraw of the global data at zoom 3 took ${ms} ms`);
-  await page.evaluate(() => window.__gnss.map.setView([-26, 134], 4, { animate: false }));
+  await page.evaluate(() => window.__app.map.setView([-26, 134], 4, { animate: false }));
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(out, 'desktop-global-australia.png') });
   // a preset button takes over from the plate list; plates are also data frames
@@ -268,9 +268,9 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.equal(await page.locator('#dataframe option[value="gsrm-EU"]').count(), 1);
   // the choice of dataset is remembered
   await page.reload();
-  await page.waitForFunction(() => window.__gnss?.draw.data?.n > 20000);
+  await page.waitForFunction(() => window.__app?.draw.data?.n > 20000);
   await page.locator('#defaultdata').click();
-  await page.waitForFunction(() => window.__gnss.draw.data.n === 918);
+  await page.waitForFunction(() => window.__app.draw.data.n === 918);
   await ctx.close();
 }
 
@@ -288,13 +288,13 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.locator('#boxcancel').click();
   assert.ok(!(await page.locator('#panel.collapsed').count()), 'panel back after cancel');
   // tap sites on a phone: the panel tucks away, the banner sits clear of the legend
-  await page.evaluate(() => window.__gnss.map.setView([20.5, 95.5], 6, { animate: false }));
+  await page.evaluate(() => window.__app.map.setView([20.5, 95.5], 6, { animate: false }));
   await page.locator('#tapfit').click();
   assert.ok(await page.locator('#panel.collapsed').isVisible(), 'panel tucks away while tapping sites');
   assert.ok(await page.locator('#edithint').isVisible());
   // three well-separated sites in the clear middle of the screen
   const pts = await page.evaluate(() => {
-    const g = window.__gnss, d = g.draw.data, out = [];
+    const g = window.__app, d = g.draw.data, out = [];
     for (let i = 0; i < d.n && out.length < 3; i++) {
       if (!g.draw.visible[i]) continue;
       const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
@@ -305,7 +305,7 @@ const vel = (page, site) => page.evaluate((s) => {
   });
   assert.equal(pts.length, 3);
   for (const [x, y] of pts) await page.touchscreen.tap(x, y);
-  assert.equal(await page.evaluate(() => window.__gnss.fit.idx.length), 3);
+  assert.equal(await page.evaluate(() => window.__app.fit.idx.length), 3);
   assert.match(await page.locator('#edittext').textContent(), /^3 sites, RMS/);
   const boxes = await page.evaluate(() => ['#edithint', '#panel', '.legend'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
   const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
@@ -317,11 +317,11 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.match(await page.locator('#fitnote').textContent(), /^Best fit to 3 sites/);
   // global data on the phone, Eurasia fixed
   await page.locator('#globaldata').click();
-  await page.waitForFunction(() => window.__gnss.draw.data.n > 20000);
+  await page.waitForFunction(() => window.__app.draw.data.n > 20000);
   await page.selectOption('#plateselect', 'gsrm-EU');
   const [ze, zn] = await vel(page, 'WTZR');
   assert.ok(Math.hypot(ze, zn) < 1.5, `WTZR on Eurasia ${ze},${zn}`);
-  await page.evaluate(() => window.__gnss.map.setView([38, 22], 5, { animate: false }));
+  await page.evaluate(() => window.__app.map.setView([38, 22], 5, { animate: false }));
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(out, 'phone-global-eurasia.png') });
   await page.locator('#aboutlink').click();
