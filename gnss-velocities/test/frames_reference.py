@@ -5,7 +5,7 @@ Usage: python3 test/frames_reference.py
 Computes v = w x r in 3-D Cartesian coordinates and projects it on the local
 east and north unit vectors (a different route from the JS, which uses
 precomputed r x e and r x n factors), for every site of the default dataset
-(every 14th site) and every pair of frame presets, plus error-ellipse axes from a covariance
+(every 14th site) and every pair of frame presets and India into each GSRM plate, plus error-ellipse axes from a covariance
 eigen-decomposition, plus best-fit rotations for two boxes of sites of the
 default data (weighted and unweighted least squares with numpy.linalg.lstsq,
 pole sigmas by a numerical Jacobian).
@@ -41,6 +41,16 @@ def enu_velocity(w, lon, lat):
     east = np.stack([-np.sin(lo), np.cos(lo), np.zeros_like(lo)], axis=-1)
     north = np.stack([-np.sin(la) * np.cos(lo), -np.sin(la) * np.sin(lo), np.cos(la)], axis=-1)
     return (v * east).sum(-1), (v * north).sum(-1)
+
+
+def gsrm_plates():
+    """GSRM v2.1 poles wrt IGS08 (used as ITRF2014), read from the verbatim GSRM file."""
+    out = {}
+    with open(os.path.join(HERE, "..", "data", "gsrm-v2.1-poles-igs08.txt")) as f:
+        for line in f:
+            lat, lon, rate, code = line.split()
+            out["gsrm-" + code] = (float(lat), float(lon), float(rate))
+    return out
 
 
 BOXES = {  # lon0, lon1, lat0, lat1 on the default data (India-fixed)
@@ -116,6 +126,9 @@ def main():
         for t, pt in PRESETS.items():
             de, dn = enu_velocity(omega(*pd) - omega(*pt), lon, lat)
             cases.append({"data": d, "frame": t, "ve": (ve + de).tolist(), "vn": (vn + dn).tolist()})
+    for t, pt in gsrm_plates().items():  # India-fixed data into each plate frame
+        de, dn = enu_velocity(omega(*PRESETS["india"]) - omega(*pt), lon, lat)
+        cases.append({"data": "india", "frame": t, "ve": (ve + de).tolist(), "vn": (vn + dn).tolist()})
     ells = []
     for se, sn, rho in [(1.0, 1.0, 0.0), (2.0, 0.5, 0.0), (0.5, 2.0, 0.0), (1.0, 2.0, 0.6),
                         (3.0, 1.0, -0.8), (0.4, 0.4, 0.99)]:

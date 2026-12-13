@@ -33,8 +33,81 @@ export const PRESETS = [
     cite: 'Kreemer et al. (2014)', doi: '10.1002/2014GC005407' },
 ];
 
+// Plate-fixed frames of the Global Strain Rate Model v2.1: Kreemer, C.,
+// Blewitt, G. & Klein, E. C. (2014), Geochem. Geophys. Geosyst. 15, 3849-3889,
+// doi:10.1002/2014GC005407. Poles relative to IGS08, copied from the GSRM file
+// poles.IGS08 (data/gsrm-v2.1-poles-igs08.txt; test/unit.test.mjs checks they
+// match). IGS08 is used as ITRF2014 here: ITRF2014's rotation rate is aligned
+// to ITRF2008's, and ITRF2020/IGS20's to ITRF2014's, so the frames differ by
+// no rotation (only by translation rates of a few tenths of a mm/yr). NGL
+// applies these same poles to its IGS20 MIDAS velocities (checked against its
+// plate-fixed files, test/fixtures/ngl-plate-fixed.json). Poles marked '*' are
+// from Bird (2003) and '#' from DeMets et al. (2010), tied to IGS08 by GSRM
+// through the Pacific plate. Names as in Kreemer et al. (2014); "Africa" is
+// Nubia (Somalia, Rovuma and Lwandle are separate plates).
+export const PLATE_SOURCES = {
+  '': { cite: 'Kreemer et al. (2014)', doi: '10.1002/2014GC005407' },
+  '*': { cite: 'Bird (2003) via Kreemer et al. (2014)', doi: '10.1029/2001GC000252' },
+  '#': { cite: 'DeMets et al. (2010) via Kreemer et al. (2014)', doi: '10.1111/j.1365-246X.2009.04491.x' },
+};
+const GSRM = [ // code, name, lat (deg N), lon (deg E), rate (deg/Myr) wrt IGS08, source mark
+  ['AF', 'Africa', 49.90585, -80.63779, 0.26687],
+  ['AM', 'Amur', 61.85187, -106.77113, 0.27092],
+  ['AN', 'Antarctica', 59.15598, -127.49231, 0.22009],
+  ['AR', 'Arabia', 51.35912, -18.47344, 0.46535],
+  ['AS', 'Aegean Sea', 44.79854, 64.57841, 0.24729],
+  ['AU', 'Australia', 32.35934, 38.00460, 0.63025],
+  ['BC', 'Baja California', -62.53280, 105.37645, 0.65852],
+  ['BG', 'Bering', -44.08003, -54.23429, 0.33133],
+  ['BU', 'Burma', -4.73124, -76.34899, 2.33094, '*'],
+  ['CA', 'Caribbean', 36.86449, -99.47775, 0.27394],
+  ['CL', 'Caroline', -76.95682, 36.89800, 0.56482, '#'],
+  ['CO', 'Cocos', 26.69361, -124.83619, 1.16025, '#'],
+  ['CP', 'Capricorn', 41.48043, 26.09140, 0.60973, '#'],
+  ['DA', 'Danakil', 21.52657, 36.42455, 2.49057],
+  ['EA', 'Easter', 25.06223, 67.62431, 11.33140, '*'],
+  ['EU', 'Eurasia', 55.46613, -99.87818, 0.25401],
+  ['GP', 'Galapagos', 2.68568, 81.38306, 5.48174, '*'],
+  ['GV', 'Gônave', 22.96568, -86.09625, 0.45957],
+  ['IN', 'India', 51.00872, -6.26458, 0.50603],
+  ['JF', 'Juan de Fuca', -38.16626, 60.50600, 0.98899, '#'],
+  ['JZ', 'Juan Fernandez', 34.29523, 70.79877, 22.36850, '*'],
+  ['LW', 'Lwandle', 52.96495, -61.96348, 0.25372, '#'],
+  ['MA', 'Mariana', 10.77607, 142.74524, 2.17682],
+  ['NA', 'North America', -1.39575, -86.22086, 0.20716],
+  ['NB', 'North Bismarck', -30.38391, 135.25606, 1.22057],
+  ['NI', 'Niuafo\'ou', -3.73560, -174.25488, 3.30543, '*'],
+  ['NZ', 'Nazca', 48.82662, -103.92873, 0.59553],
+  ['OK', 'Okhotsk', 26.84046, -94.36179, 0.19350],
+  ['ON', 'Okinawa', 38.28545, 145.74663, 1.36452],
+  ['PA', 'Pacific', -62.55280, 110.70031, 0.68129],
+  ['PM', 'Panama', 16.16143, -84.69278, 1.37670],
+  ['PR', 'Puerto Rico', 27.09674, -82.63611, 0.48440],
+  ['PS', 'Philippine Sea', -47.86983, -27.91613, 0.89546],
+  ['RI', 'Rivera', 20.14238, -107.27486, 4.49814, '#'],
+  ['RO', 'Rovuma', 52.31187, -72.02418, 0.25065],
+  ['SA', 'South America', -20.65750, -124.96844, 0.12308],
+  ['SB', 'South Bismarck', 6.81396, -32.37181, 6.64864],
+  ['SC', 'Scotia', 18.33135, -105.32989, 0.10899, '#'],
+  ['SI', 'Sinai', 53.47689, -5.20934, 0.45812],
+  ['SK', 'Sakishima', 27.15610, 128.68604, 7.15197],
+  ['SL', 'Shetland', 65.39621, 133.99413, 1.70349],
+  ['SO', 'Somalia', 47.31176, -97.19883, 0.32885],
+  ['SS', 'Solomon Sea', -3.75485, 130.61333, 1.68773, '*'],
+  ['ST', 'Satunam', 36.27953, 135.28316, 2.85065],
+  ['SU', 'Sunda', 51.07929, -94.63186, 0.33318],
+  ['SW', 'Sandwich', -30.91444, -35.42188, 1.36309, '#'],
+  ['TO', 'Tonga', 26.32677, 4.35588, 8.83896],
+  ['VI', 'Victoria', 44.31649, -105.33076, 0.31461],
+  ['WL', 'Woodlark', -1.99894, 130.64130, 1.97304],
+  ['YA', 'Yangtze', 64.79375, -114.81006, 0.31963],
+];
+export const PLATES = GSRM.map(([code, name, lat, lon, rate, mark = '']) => ({
+  id: 'gsrm-' + code, code, name, lat, lon, rate, gsrm: true, ...PLATE_SOURCES[mark],
+})).sort((a, b) => a.name.localeCompare(b.name));
+
 export function preset(id) {
-  return PRESETS.find((p) => p.id === id) || null;
+  return PRESETS.find((p) => p.id === id) || PLATES.find((p) => p.id === id) || null;
 }
 
 // ------------------------------------------------------------ small vector algebra

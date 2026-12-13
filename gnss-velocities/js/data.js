@@ -7,8 +7,13 @@
 // If the header names a column "source" (any position after the 7th), its
 // text is kept per site (the bundled default data says which paper each
 // site comes from).
+//
+// A MIDAS velocity file of the Nevada Geodetic Laboratory (midas.IGS.txt and
+// the like: 27 columns, the second a "MIDAS..." version label) is recognised
+// and read by its own column layout, with the rules of tools/update-midas.py.
 
 export function parseVelocities(text) {
+  if (isMidas(text)) return parseMidas(text);
   const site = [], lon = [], lat = [], ve = [], vn = [], se = [], sn = [], rho = [], source = [];
   const bad = []; // {line, reason}
   let hasRho = false, sawData = false, header = null, srcCol = -1;
@@ -69,13 +74,66 @@ export function unwrapLongitudes(lon) {
   let sx = 0, sy = 0;
   for (const x of lon) { sx += Math.cos(x * Math.PI / 180); sy += Math.sin(x * Math.PI / 180); }
   const mean = Math.atan2(sy, sx) * 180 / Math.PI;
+  let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < lon.length; i++) {
     let x = lon[i];
     while (x - mean > 180) x -= 360;
     while (x - mean < -180) x += 360;
     lon[i] = x;
+    lo = Math.min(lo, x); hi = Math.max(hi, x);
   }
+  // a network around the globe has no "one piece": keep the usual -180..180
+  if (hi - lo > 300) for (let i = 0; i < lon.length; i++) lon[i] = wrap180(lon[i]);
   return lon;
+}
+
+const wrap180 = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+
+// ------------------------------------------------------------ NGL MIDAS files
+
+const MIDAS_MAX_SIGMA = 999; // mm/yr; MIDAS writes 9999.999 m/yr when it has no uncertainty
+
+function isMidas(text) {
+  const first = text.slice(0, 2000).split(/\r\n|\r|\n/).find((l) => l.trim() && !/^[#%]/.test(l.trim()));
+  if (!first) return false;
+  const f = first.trim().split(/\s+/);
+  return f.length === 27 && /^MIDAS/i.test(f[1]);
+}
+
+/**
+ * MIDAS columns (1-based): 1 site, 3-4 first and last epoch (decimal year),
+ * 9-10 east and north velocity (m/yr), 12-13 their 1-sigma uncertainties
+ * (m/yr), 25-26 latitude and longitude (deg; NGL gives longitudes in -360..0).
+ */
+function parseMidas(text) {
+  const site = [], lon = [], lat = [], ve = [], vn = [], se = [], sn = [], source = [];
+  const bad = [];
+  const lines = text.split(/\r\n|\r|\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (!raw || raw[0] === '#' || raw[0] === '%') continue;
+    const f = raw.split(/\s+/);
+    if (f.length !== 27) { bad.push({ line: i + 1, reason: `${f.length} columns, need 27 (MIDAS)` }); continue; }
+    const t0 = +f[2], t1 = +f[3], e = +f[8] * 1000, n = +f[9] * 1000, s1 = +f[11] * 1000, s2 = +f[12] * 1000;
+    const y = +f[24], x = +f[25];
+    if (![t0, t1, e, n, s1, s2, x, y].every(Number.isFinite)) { bad.push({ line: i + 1, reason: 'not a number' }); continue; }
+    if (y < -90 || y > 90) { bad.push({ line: i + 1, reason: 'latitude out of range' }); continue; }
+    if (s1 < 0 || s2 < 0) { bad.push({ line: i + 1, reason: 'negative uncertainty' }); continue; }
+    if (s1 >= MIDAS_MAX_SIGMA || s2 >= MIDAS_MAX_SIGMA) { bad.push({ line: i + 1, reason: 'no uncertainty (9999.999)' }); continue; }
+    site.push(f[0]); lon.push(wrap180(x)); lat.push(y);
+    // x1000 in floating point leaves noise in the last bits: round to the published 0.001 mm/yr
+    ve.push(Math.round(e * 1000) / 1000); vn.push(Math.round(n * 1000) / 1000);
+    se.push(Math.round(s1 * 1000) / 1000); sn.push(Math.round(s2 * 1000) / 1000);
+    source.push(`NGL MIDAS ${t0.toFixed(1)}–${t1.toFixed(1)}`);
+  }
+  unwrapLongitudes(lon);
+  const N = site.length;
+  return {
+    site, lon: Float64Array.from(lon), lat: Float64Array.from(lat),
+    ve: Float64Array.from(ve), vn: Float64Array.from(vn),
+    se: Float64Array.from(se), sn: Float64Array.from(sn), rho: new Float64Array(N),
+    source, hasSource: N > 0, hasRho: false, header: null, bad, n: N, format: 'midas',
+  };
 }
 
 /** CSV text of the velocities as shown (current frame). */

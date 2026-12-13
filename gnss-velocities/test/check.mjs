@@ -234,6 +234,41 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.locator('#file').setInputFiles(join(out, 'upload.txt'));
   await page.waitForFunction(() => window.__gnss.draw.data.n === 2);
   assert.match(await page.locator('#datamsg').textContent(), /Loaded 2 sites with correlations\. Skipped 1 line/);
+  // a raw NGL MIDAS file uploads too (27 columns, m/yr)
+  await page.locator('#file').setInputFiles(join(root, 'test', 'fixtures', 'midas-sample.txt'));
+  await page.waitForFunction(() => window.__gnss.draw.data.n === 33);
+  assert.match(await page.locator('#datamsg').textContent(), /^Read 33 sites from a MIDAS file\. Skipped 1 line .*no uncertainty/);
+  assert.equal(await page.evaluate(() => window.__gnss.dataset.frame), 'itrf14');
+  await page.locator('#defaultdata').click();
+  await page.waitForFunction(() => window.__gnss.draw.data.n === 918);
+
+  // global data (bundled NGL MIDAS copy) and the GSRM plate frames
+  await page.locator('#globaldata').click();
+  await page.waitForFunction(() => window.__gnss.draw.data.n > 20000);
+  assert.match(await page.locator('#datanote').textContent(), /^NGL MIDAS, IGS20 \(global\): [\d,]+ sites/);
+  assert.match(await page.locator('#datamsg').textContent(), /^NGL MIDAS velocities of \d{4}-\d\d-\d\d/);
+  assert.equal(await page.locator('#dataframe').inputValue(), 'itrf14');
+  assert.equal(await page.locator('#plateselect option').count(), 51);
+  await page.selectOption('#plateselect', 'gsrm-AU');
+  assert.match(await page.locator('#framenote').textContent(), /Australia fixed \(GSRM v2\.1, Kreemer et al\. \(2014\)\)/);
+  [e, n] = await vel(page, 'TIDB');
+  assert.ok(Math.hypot(e, n) < 1.5, `TIDB on Australia ${e},${n}`);
+  [e, n] = await vel(page, 'IISC');
+  assert.ok(Math.hypot(e, n) > 10, `IISC on Australia ${e},${n}`);
+  // 20 000 sites stay quick to draw (closePath and ellipse() made this take a second)
+  await page.evaluate(() => window.__gnss.map.setView([20, 100], 3, { animate: false }));
+  const ms = await page.evaluate(() => { const g = window.__gnss, t = performance.now(); for (let k = 0; k < 3; k++) g.update(); return (performance.now() - t) / 3; });
+  assert.ok(ms < 300, `redraw of the global data at zoom 3 took ${ms} ms`);
+  await page.evaluate(() => window.__gnss.map.setView([-26, 134], 4, { animate: false }));
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(out, 'desktop-global-australia.png') });
+  // a preset button takes over from the plate list; plates are also data frames
+  await page.getByRole('button', { name: 'ITRF2014' }).click();
+  assert.equal(await page.locator('#plateselect').inputValue(), '');
+  assert.equal(await page.locator('#dataframe option[value="gsrm-EU"]').count(), 1);
+  // the choice of dataset is remembered
+  await page.reload();
+  await page.waitForFunction(() => window.__gnss?.draw.data?.n > 20000);
   await page.locator('#defaultdata').click();
   await page.waitForFunction(() => window.__gnss.draw.data.n === 918);
   await ctx.close();
@@ -280,6 +315,15 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.locator('#editdone').click();
   assert.ok(!(await page.locator('#panel.collapsed').count()), 'panel back after done');
   assert.match(await page.locator('#fitnote').textContent(), /^Best fit to 3 sites/);
+  // global data on the phone, Eurasia fixed
+  await page.locator('#globaldata').click();
+  await page.waitForFunction(() => window.__gnss.draw.data.n > 20000);
+  await page.selectOption('#plateselect', 'gsrm-EU');
+  const [ze, zn] = await vel(page, 'WTZR');
+  assert.ok(Math.hypot(ze, zn) < 1.5, `WTZR on Eurasia ${ze},${zn}`);
+  await page.evaluate(() => window.__gnss.map.setView([38, 22], 5, { animate: false }));
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(out, 'phone-global-eurasia.png') });
   await page.locator('#aboutlink').click();
   await page.screenshot({ path: join(out, 'phone-about.png') });
   await ctx.close();

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PRESETS, poleToVector, vectorToPole, siteFactors, transform, ellipse, rotationVelocity, fitRotation,
+import { PRESETS, PLATES, preset, poleToVector, vectorToPole, siteFactors, transform, ellipse, rotationVelocity, fitRotation,
   fixedLine, projectOnLine, solveOnLine, poleSigmas } from '../js/frames.js';
 import { parseVelocities, unwrapLongitudes, toCSV, siteKey } from '../js/data.js';
 
@@ -55,14 +55,14 @@ test('default data: Panda & Lindsey (2024) plus Lindsey et al. (2023), deduplica
   assert.ok(worst < 6e-5, `max difference ${worst} mm/yr (file rounds to 1e-4)`);
 });
 
-test('frame changes match the NumPy reference (every preset pair)', () => {
+test('frame changes match the NumPy reference (every preset pair, every GSRM plate)', () => {
   const all = parseVelocities(csv);
   const idx = fixture.sites;
   const d = { ve: idx.map((i) => all.ve[i]), vn: idx.map((i) => all.vn[i]) };
   const f = siteFactors(idx.map((i) => all.lon[i]), idx.map((i) => all.lat[i]));
   let worst = 0;
   for (const c of fixture.cases) {
-    const pd = PRESETS.find((p) => p.id === c.data), pf = PRESETS.find((p) => p.id === c.frame);
+    const pd = preset(c.data), pf = preset(c.frame);
     const out = { ve: new Float64Array(idx.length), vn: new Float64Array(idx.length) };
     transform(d, f, poleToVector(pd.lat, pd.lon, pd.rate), poleToVector(pf.lat, pf.lon, pf.rate), out);
     for (let i = 0; i < idx.length; i++) {
@@ -70,6 +70,80 @@ test('frame changes match the NumPy reference (every preset pair)', () => {
     }
   }
   assert.ok(worst < 1e-9, `max difference ${worst} mm/yr`);
+  assert.equal(fixture.cases.filter((c) => c.frame.startsWith('gsrm-')).length, 50);
+});
+
+// ------------------------------------------------------------ GSRM v2.1 plates and NGL MIDAS data
+
+test('GSRM plates are the poles of the GSRM file poles.IGS08, verbatim', () => {
+  const file = readFileSync(new URL('../data/gsrm-v2.1-poles-igs08.txt', here), 'utf8').trim().split('\n');
+  assert.equal(PLATES.length, 50);
+  assert.equal(file.length, 50);
+  for (const line of file) {
+    const [lat, lon, rate, code] = line.trim().split(/\s+/);
+    const p = PLATES.find((q) => q.code === code);
+    assert.ok(p, code);
+    assert.deepEqual([p.lat, p.lon, p.rate], [+lat, +lon, +rate], code);
+  }
+  // the Sunda preset is the same pole, rounded
+  const su = preset('gsrm-SU'), sunda = preset('sunda');
+  assert.ok(Math.abs(su.lat - sunda.lat) < 1e-3 && Math.abs(su.lon - sunda.lon) < 1e-3 && Math.abs(su.rate - sunda.rate) < 1e-3);
+});
+
+test('plate frames reproduce NGL\'s own plate-fixed MIDAS velocities', () => {
+  const ngl = JSON.parse(readFileSync(new URL('fixtures/ngl-plate-fixed.json', here)));
+  const zero = poleToVector(0, 0, 0);
+  let worst = 0;
+  for (const c of ngl.cases) {
+    const p = preset('gsrm-' + c.plate);
+    const out = { ve: new Float64Array(1), vn: new Float64Array(1) };
+    transform({ ve: [c.ve], vn: [c.vn] }, siteFactors([c.lon], [c.lat]), zero, poleToVector(p.lat, p.lon, p.rate), out);
+    worst = Math.max(worst, Math.abs(out.ve[0] - c.ve_fixed), Math.abs(out.vn[0] - c.vn_fixed));
+  }
+  assert.ok(ngl.cases.length >= 90);
+  // NGL rounds to 1e-6 m/yr = 0.001 mm/yr
+  assert.ok(worst < 0.002, `max difference ${worst} mm/yr`);
+});
+
+const midasText = readFileSync(new URL('fixtures/midas-sample.txt', here), 'utf8');
+
+test('MIDAS files: read like tools/update-midas.py converts them', () => {
+  const m = parseVelocities(midasText);
+  const c = parseVelocities(readFileSync(new URL('fixtures/midas-sample.csv', here), 'utf8'));
+  assert.equal(m.format, 'midas');
+  assert.equal(m.n, c.n);
+  assert.equal(m.bad.length, 1);
+  assert.match(m.bad[0].reason, /no uncertainty/);
+  for (let i = 0; i < m.n; i++) {
+    assert.equal(m.site[i], c.site[i]);
+    assert.equal(m.source[i], c.source[i]);
+    for (const k of ['ve', 'vn', 'se', 'sn']) assert.equal(m[k][i], c[k][i], `${k} ${m.site[i]}`);
+    assert.ok(Math.abs(m.lon[i] - c.lon[i]) < 1e-5 && Math.abs(m.lat[i] - c.lat[i]) < 1e-5, m.site[i]);
+    assert.ok(m.lon[i] >= -180 && m.lon[i] < 180);
+  }
+  // 00NA, Darwin: given at -229.156 E
+  const i = m.site.indexOf('00NA');
+  assert.ok(Math.abs(m.lon[i] - 130.84399) < 1e-5);
+  assert.deepEqual([m.ve[i], m.vn[i], m.se[i], m.sn[i]], [36.184, 58.504, 0.234, 0.267]);
+  assert.equal(m.source[i], 'NGL MIDAS 2008.2–2018.7');
+});
+
+test('global data: the bundled MIDAS copy loads, stable plates are at rest in their own frames', () => {
+  const g = parseVelocities(readFileSync(new URL('../data/midas-igs20.csv', here), 'utf8'));
+  assert.ok(g.n > 20000, `${g.n} sites`);
+  assert.equal(g.bad.length, 0);
+  assert.ok(g.hasSource);
+  for (const x of g.lon) assert.ok(x >= -180 && x < 180);
+  const f = siteFactors(g.lon, g.lat), zero = poleToVector(0, 0, 0);
+  const out = { ve: new Float64Array(g.n), vn: new Float64Array(g.n) };
+  for (const [site, plate] of [['ALGO', 'NA'], ['TIDB', 'AU'], ['WTZR', 'EU'], ['HRAO', 'AF'], ['IISC', 'IN'],
+    ['KOKB', 'PA'], ['BRAZ', 'SA'], ['MCM4', 'AN']]) {
+    const p = preset('gsrm-' + plate);
+    transform(g, f, zero, poleToVector(p.lat, p.lon, p.rate), out);
+    const i = g.site.indexOf(site);
+    assert.ok(i >= 0, site);
+    assert.ok(Math.hypot(out.ve[i], out.vn[i]) < 1.5, `${site} moves ${out.ve[i]}, ${out.vn[i]} mm/yr on ${plate}`);
+  }
 });
 
 test('IISC in ITRF2014 is about 42 E, 35 N mm/yr', () => {
@@ -194,6 +268,8 @@ test('uploads: whitespace, header, comments, rho, bad lines, 0-360 longitudes', 
 test('unwrap keeps an ordinary network unchanged', () => {
   assert.deepEqual(unwrapLongitudes([70, 90, 100]), [70, 90, 100]);
   assert.deepEqual(unwrapLongitudes([-10, 350, 10]), [-10, -10, 10]);
+  // a network around the globe stays in -180..180
+  assert.deepEqual(unwrapLongitudes([-180, -135, -90, -45, 0, 45, 90, 135, 520]), [-180, -135, -90, -45, 0, 45, 90, 135, 160]);
 });
 
 test('source column and site keys', () => {
