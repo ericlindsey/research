@@ -169,6 +169,19 @@ export function basemapDrawer(basemap, opts) {
 
 // ---------------------------------------------------------------- velocities
 
+// Ellipses as polygons: ctx.ellipse() is slow in Chromium when a path holds
+// thousands of them (about 200 ms for 12 000), lineTo is not.
+const RING = (n) => Array.from({ length: n + 1 }, (_, j) => [Math.cos((2 * Math.PI * j) / n), Math.sin((2 * Math.PI * j) / n)]);
+const RING24 = RING(24), RING64 = RING(64);
+function ellipsePath(ctx, x, y, ra, rb, phi) {
+  const c = Math.cos(phi), s = Math.sin(phi), ring = ra > 40 ? RING64 : RING24;
+  ctx.moveTo(x + ra * c, y + ra * s);
+  for (let j = 1; j < ring.length; j++) {
+    const [ct, st] = ring[j];
+    ctx.lineTo(x + ra * ct * c - rb * st * s, y + ra * ct * s + rb * st * c);
+  }
+}
+
 export const CONFIDENCE = { '1': 1, '95': Math.sqrt(-2 * Math.log(0.05)) }; // 2-D: 95% = 2.448 sigma
 
 /**
@@ -202,8 +215,7 @@ export function velocityDrawer(state) {
         const [a, b, th] = ellipse(d.se[i], d.sn[i], d.rho[i]);
         const tx = P[2 * i] + v.ve[i] * s, ty = P[2 * i + 1] - v.vn[i] * s;
         const ra = Math.max(a * k * s, 0.5), rb = Math.max(b * k * s, 0.5);
-        ctx.moveTo(tx + ra * Math.cos(-th), ty + ra * Math.sin(-th));
-        ctx.ellipse(tx, ty, ra, rb, -th, 0, 2 * Math.PI);
+        ellipsePath(ctx, tx, ty, ra, rb, -th);
       }
       ctx.fillStyle = 'rgba(200, 40, 50, 0.13)';
       ctx.fill();
@@ -228,10 +240,14 @@ export function velocityDrawer(state) {
         const bx = x + dx - ux * hl * 0.8, by = y + dy - uy * hl * 0.8;
         shafts.moveTo(x, y);
         shafts.lineTo(bx, by);
-        heads.moveTo(x + dx + ux * grow * 0.5, y + dy + uy * grow * 0.5);
+        // closed with a lineTo back to the tip, not closePath(): in Chromium
+        // closePath on a long Path2D costs time growing with the path (2.5 s
+        // for 12 000 arrows); fill closes the triangle either way
+        const hx = x + dx + ux * grow * 0.5, hy = y + dy + uy * grow * 0.5;
+        heads.moveTo(hx, hy);
         heads.lineTo(x + dx - ux * hl - uy * hw, y + dy - uy * hl + ux * hw);
         heads.lineTo(x + dx - ux * hl + uy * hw, y + dy - uy * hl - ux * hw);
-        heads.closePath();
+        heads.lineTo(hx, hy);
       }
       ctx.stroke(shafts);
       ctx.fill(heads);
