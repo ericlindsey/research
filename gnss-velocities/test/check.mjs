@@ -72,15 +72,25 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.locator('.pop').waitFor();
   assert.equal(await page.locator('.pop .site').textContent(), 'HYDE');
   assert.equal(await page.locator('.pop .src').textContent(), 'Source: Panda & Lindsey (2024)');
-  await page.locator('.pop button').click();
-  [e, n] = await vel(page, 'HYDE');
-  assert.ok(Math.abs(e) < 1e-9 && Math.abs(n) < 1e-9, 'fixed site at rest');
-  assert.match(await page.locator('#framenote').textContent(), /fix HYDE/);
-  // custom pole slider keeps the site fixed
-  await page.locator('#r-rate').fill('0.2');
+  await page.locator('.pop .hold').click();
+  const atRest = async (msg) => {
+    const [x, y] = await vel(page, 'HYDE');
+    assert.ok(Math.hypot(x, y) < 1e-9, `${msg}: HYDE moves ${x}, ${y}`);
+  };
+  await atRest('held fixed');
+  assert.match(await page.locator('#framenote').textContent(), /holding HYDE fixed/);
+  // each pole slider: it takes the value, the other two follow, the site stays at rest
+  const pole = () => page.evaluate(() => ({ ...window.__gnss.settings.pole }));
+  for (const [key, value] of [['lat', '20'], ['lon', '100'], ['rate', '0.6']]) {
+    const before = await pole();
+    await page.locator(`#r-${key}`).fill(value);
+    const after = await pole();
+    assert.ok(Math.abs(after[key] - +value) < 1e-6, `${key} = ${after[key]}`);
+    const others = ['lat', 'lon', 'rate'].filter((k) => k !== key);
+    assert.ok(others.some((k) => Math.abs(after[k] - before[k]) > 1e-6), `${key}: others follow`);
+    await atRest(`after ${key}`);
+  }
   assert.equal(await page.evaluate(() => window.__gnss.settings.frame), 'custom');
-  [e, n] = await vel(page, 'HYDE');
-  assert.ok(Math.abs(e) < 1e-9 && Math.abs(n) < 1e-9, 'still at rest after pole change');
   await page.screenshot({ path: join(out, 'desktop-fixed.png') });
   // two sites named CHAU: fixing the Myanmar one must not fix the other
   const chau = await page.evaluate(() => {
@@ -97,6 +107,121 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.evaluate(() => window.__gnss.map.setView([20.5, 95.5], 6, { animate: false }));
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(out, 'desktop-myanmar-sunda.png') });
+  // fit a frame to the sites in a box (east of the Sagaing fault, on Sunda)
+  const corners = await page.evaluate(() => {
+    const m = window.__gnss.map;
+    return [m.latLngToContainerPoint([21.5, 96.2]), m.latLngToContainerPoint([16.0, 98.0])].map((p) => [p.x, p.y]);
+  });
+  const boxRms = () => page.evaluate(() => {
+    const g = window.__gnss, d = g.draw.data;
+    const idx = [];
+    for (let i = 0; i < d.n; i++) if (d.lon[i] >= 96.2 && d.lon[i] <= 98 && d.lat[i] >= 16 && d.lat[i] <= 21.5 && g.draw.visible[i]) idx.push(i);
+    return [idx.length, Math.sqrt(idx.reduce((a, i) => a + g.draw.vel.ve[i] ** 2 + g.draw.vel.vn[i] ** 2, 0) / idx.length)];
+  });
+  const fitCount = () => page.evaluate(() => (window.__gnss.fit ? window.__gnss.fit.idx.length : 0));
+  const sitePt = (name) => page.evaluate((nm) => {
+    const g = window.__gnss, d = g.draw.data, i = d.site.indexOf(nm);
+    const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
+    return [p.x, p.y];
+  }, name);
+  const [nBox, rmsSunda] = await boxRms();
+  await page.locator('#fitweighted').uncheck();
+  await page.locator('#boxfit').click();
+  assert.ok(await page.locator('#boxlayer').isVisible());
+  await page.mouse.move(...corners[0]);
+  await page.mouse.down();
+  await page.mouse.move(corners[1][0] - 50, corners[1][1] - 50, { steps: 4 });
+  await page.screenshot({ path: join(out, 'desktop-boxdrag.png') });
+  await page.mouse.move(...corners[1], { steps: 2 });
+  await page.mouse.up();
+  assert.ok(!(await page.locator('#boxlayer').isVisible()));
+  const fitText = await page.locator('#fitnote').textContent();
+  assert.match(fitText, new RegExp(`^Best fit to ${nBox} sites: .*°/Myr \\(1σ\\)\\. RMS residual`));
+  const [, rmsFit] = await boxRms();
+  assert.ok(rmsFit <= rmsSunda + 1e-9, `fit rms ${rmsFit} vs Sunda ${rmsSunda}`);
+  assert.match(await page.locator('#framenote').textContent(), new RegExp(`Best fit to ${nBox} sites`));
+  // after drawing, taps add and remove sites (no popup), and the fit follows
+  assert.ok(await page.locator('#edithint').isVisible());
+  assert.match(await page.locator('#edittext').textContent(), new RegExp(`^${nBox} sites, RMS [0-9.]+ mm/yr: tap to add or remove`));
+  await page.mouse.click(...(await sitePt('KANI')));
+  assert.equal(await fitCount(), nBox + 1);
+  await page.waitForTimeout(300); // let a closing popup fade out
+  assert.equal(await page.locator('.pop').count(), 0, 'no popup while choosing sites');
+  assert.match(await page.locator('#fitnote').textContent(), new RegExp(`^Best fit to ${nBox + 1} sites`));
+  await page.screenshot({ path: join(out, 'desktop-fit-editing.png') });
+  await page.mouse.click(...(await sitePt('KANI')));
+  assert.equal(await fitCount(), nBox);
+  await page.locator('#editdone').click();
+  assert.ok(!(await page.locator('#edithint').isVisible()));
+  // the popup can still add a site to the fit
+  await page.mouse.click(...(await sitePt('KANI')));
+  await page.locator('.pop .fitbtn').click();
+  assert.equal(await fitCount(), nBox + 1);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.pop').count(), 1, 'the popup button does not reopen the popup');
+  assert.equal(await page.locator('.pop .fitbtn').textContent(), 'Remove from fit');
+  await page.keyboard.press('Escape');
+  // weighting on: refits the same sites
+  await page.locator('#fitweighted').check();
+  assert.match(await page.locator('#fitnote').textContent(), /\(weighted\).*scaled by √\(χ²\/dof\).*χ²\/dof/);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(out, 'desktop-boxfit.png') });
+  // moving a slider ends the fit
+  await page.locator('#r-rate').fill('0.4');
+  assert.equal(await page.locator('#fitnote').textContent(), '');
+  assert.equal(await fitCount(), 0);
+  // draw a shape (a triangle over the western Myanmar sites)
+  const tri = await page.evaluate(() => {
+    const m = window.__gnss.map;
+    return [[22.5, 93.8], [22.5, 95.8], [17.0, 95.0]].map(([la, lo]) => { const p = m.latLngToContainerPoint([la, lo]); return [p.x, p.y]; });
+  });
+  const nTri = await page.evaluate((poly) => {
+    const g = window.__gnss, d = g.draw.data;
+    const inside = (x, y) => { // independent even-odd test
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    let n = 0;
+    for (let i = 0; i < d.n; i++) {
+      if (!g.draw.visible[i]) continue;
+      const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
+      if (inside(p.x, p.y)) n++;
+    }
+    return n;
+  }, tri);
+  assert.ok(nTri > 5);
+  await page.locator('#lassofit').click();
+  await page.mouse.move(...tri[0]);
+  await page.mouse.down();
+  for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+    for (let k = 1; k <= 10; k++) {
+      await page.mouse.move(tri[a][0] + (tri[b][0] - tri[a][0]) * k / 10, tri[a][1] + (tri[b][1] - tri[a][1]) * k / 10);
+    }
+  }
+  await page.screenshot({ path: join(out, 'desktop-lasso.png') });
+  await page.mouse.up();
+  assert.equal(await fitCount(), nTri);
+  assert.match(await page.locator('#fitnote').textContent(), new RegExp(`^Best fit to ${nTri} sites`));
+  await page.locator('#editdone').click();
+  // build a fit from taps alone: one site holds it fixed, two fit a rotation
+  await page.getByRole('button', { name: 'Sunda' }).click();
+  await page.locator('#tapfit').click();
+  const satg = await sitePt('SATG');
+  await page.mouse.click(...satg);
+  assert.match(await page.locator('#fitnote').textContent(), /^One site selected: the frame holds SATG fixed/);
+  let [se, sn] = await vel(page, 'SATG');
+  assert.ok(Math.hypot(se, sn) < 1e-9, 'one tapped site is held fixed');
+  await page.mouse.click(...(await sitePt('KYAI')));
+  assert.match(await page.locator('#fitnote').textContent(), /^Best fit to 2 sites/);
+  assert.equal(await page.evaluate(() => window.__gnss.settings.fixSite), null);
+  await page.mouse.click(...(await sitePt('KYAI')));
+  [se, sn] = await vel(page, 'SATG');
+  assert.ok(Math.hypot(se, sn) < 1e-9, 'back to one site: held fixed again');
+  await page.locator('#editdone').click();
   // download
   const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#download').click()]);
   const text = await (await dl.createReadStream()).toArray().then((b) => Buffer.concat(b).toString());
@@ -122,6 +247,39 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.waitForTimeout(200);
   await page.screenshot({ path: join(out, 'phone-collapsed.png') });
   await page.locator('#collapse').click();
+  await page.locator('#boxfit').click();
+  assert.ok(await page.locator('#panel.collapsed').isVisible(), 'panel tucks away while boxing');
+  await page.screenshot({ path: join(out, 'phone-boxmode.png') });
+  await page.locator('#boxcancel').click();
+  assert.ok(!(await page.locator('#panel.collapsed').count()), 'panel back after cancel');
+  // tap sites on a phone: the panel tucks away, the banner sits clear of the legend
+  await page.evaluate(() => window.__gnss.map.setView([20.5, 95.5], 6, { animate: false }));
+  await page.locator('#tapfit').click();
+  assert.ok(await page.locator('#panel.collapsed').isVisible(), 'panel tucks away while tapping sites');
+  assert.ok(await page.locator('#edithint').isVisible());
+  // three well-separated sites in the clear middle of the screen
+  const pts = await page.evaluate(() => {
+    const g = window.__gnss, d = g.draw.data, out = [];
+    for (let i = 0; i < d.n && out.length < 3; i++) {
+      if (!g.draw.visible[i]) continue;
+      const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
+      if (p.x < 60 || p.x > 330 || p.y < 180 || p.y > 420) continue;
+      if (out.every(([x, y]) => Math.hypot(x - p.x, y - p.y) > 60)) out.push([p.x, p.y]);
+    }
+    return out;
+  });
+  assert.equal(pts.length, 3);
+  for (const [x, y] of pts) await page.touchscreen.tap(x, y);
+  assert.equal(await page.evaluate(() => window.__gnss.fit.idx.length), 3);
+  assert.match(await page.locator('#edittext').textContent(), /^3 sites, RMS/);
+  const boxes = await page.evaluate(() => ['#edithint', '#panel', '.legend'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+  const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  assert.ok(!overlap(boxes[0], boxes[1]) && !overlap(boxes[0], boxes[2]), `edit banner overlaps: ${JSON.stringify(boxes)}`);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(out, 'phone-tapfit.png') });
+  await page.locator('#editdone').click();
+  assert.ok(!(await page.locator('#panel.collapsed').count()), 'panel back after done');
+  assert.match(await page.locator('#fitnote').textContent(), /^Best fit to 3 sites/);
   await page.locator('#aboutlink').click();
   await page.screenshot({ path: join(out, 'phone-about.png') });
   await ctx.close();

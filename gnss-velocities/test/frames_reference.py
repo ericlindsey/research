@@ -6,7 +6,9 @@ Computes v = w x r in 3-D Cartesian coordinates and projects it on the local
 east and north unit vectors (a different route from the JS, which uses
 precomputed r x e and r x n factors), for every site of the default dataset
 (every 14th site) and every pair of frame presets, plus error-ellipse axes from a covariance
-eigen-decomposition.
+eigen-decomposition, plus best-fit rotations for two boxes of sites of the
+default data (weighted and unweighted least squares with numpy.linalg.lstsq,
+pole sigmas by a numerical Jacobian).
 """
 
 import csv
@@ -41,6 +43,65 @@ def enu_velocity(w, lon, lat):
     return (v * east).sum(-1), (v * north).sum(-1)
 
 
+BOXES = {  # lon0, lon1, lat0, lat1 on the default data (India-fixed)
+    "peninsular-india": (72.0, 88.0, 8.0, 22.0),
+    "myanmar-block": (93.5, 95.9, 16.5, 23.0),
+}
+
+
+def to_pole(w):
+    m = np.linalg.norm(w)
+    return np.array([np.degrees(np.arcsin(w[2] / m)), np.degrees(np.arctan2(w[1], w[0])),
+                     np.degrees(m) * 1e6])
+
+
+def fit_cases():
+    with open(os.path.join(HERE, "..", "data", "default-velocities.csv")) as f:
+        rows = list(csv.DictReader(f))
+    lon = np.array([float(r["lon"]) for r in rows])
+    lat = np.array([float(r["lat"]) for r in rows])
+    ve = np.array([float(r["ve_mm_yr"]) for r in rows])
+    vn = np.array([float(r["vn_mm_yr"]) for r in rows])
+    se = np.maximum(np.array([float(r["se_mm_yr"]) for r in rows]), 1e-3)
+    sn = np.maximum(np.array([float(r["sn_mm_yr"]) for r in rows]), 1e-3)
+    out = []
+    for name, (x0, x1, y0, y1) in BOXES.items():
+        idx = np.where((lon >= x0) & (lon <= x1) & (lat >= y0) & (lat <= y1))[0]
+        # design matrix: velocity of each unit rotation component (columns) at each site
+        G = np.zeros((2 * len(idx), 3))
+        for k in range(3):
+            unit = np.zeros(3)
+            unit[k] = 1.0
+            de, dn = enu_velocity(unit, lon[idx], lat[idx])
+            G[0::2, k], G[1::2, k] = de, dn
+        d = np.empty(2 * len(idx))
+        d[0::2], d[1::2] = ve[idx], vn[idx]
+        sig = np.empty(2 * len(idx))
+        sig[0::2], sig[1::2] = se[idx], sn[idx]
+        for weighted in (True, False):
+            wts = 1 / sig if weighted else np.ones_like(sig)
+            w, *_ = np.linalg.lstsq(G * wts[:, None], d * wts, rcond=None)
+            res = d - G @ w
+            dof = len(d) - 3
+            cov = np.linalg.inv((G * wts[:, None] ** 2).T @ G)
+            if not weighted:
+                cov *= (res @ res) / dof
+            # pole sigmas by a numerical Jacobian of (lat, lon, rate) w.r.t. w
+            J = np.zeros((3, 3))
+            for k in range(3):
+                h = 1e-6 * np.linalg.norm(w)
+                dw = np.zeros(3)
+                dw[k] = h
+                J[:, k] = (to_pole(w + dw) - to_pole(w - dw)) / (2 * h)
+            out.append({"box": name, "weighted": weighted, "idx": idx.tolist(), "w": w.tolist(),
+                        "cov": cov.ravel().tolist(), "sigmas": np.sqrt(np.diag(J @ cov @ J.T)).tolist(),
+                        "rms": float(np.sqrt((res @ res) / len(idx))),
+                        "chi2": float(((res * wts) ** 2).sum())})
+            print(f"fit {name} weighted={weighted}: {len(idx)} sites, pole (wrt India) "
+                  f"{np.round(to_pole(w), 3)}, rms {out[-1]['rms']:.2f}")
+    return out
+
+
 def main():
     with open(os.path.join(HERE, "..", "data", "panda-lindsey-2024.csv")) as f:
         rows = list(csv.DictReader(f))
@@ -64,10 +125,11 @@ def main():
         theta = np.arctan2(major[1], major[0])
         ells.append({"in": [se, sn, rho], "a": float(np.sqrt(vals[1])),
                      "b": float(np.sqrt(max(vals[0], 0))), "theta": float(theta)})
+    fits = fit_cases()
     os.makedirs(os.path.join(HERE, "fixtures"), exist_ok=True)
     out = os.path.join(HERE, "fixtures", "frames.json")
     with open(out, "w") as f:
-        json.dump({"sites": idx, "cases": cases, "ellipses": ells}, f)
+        json.dump({"sites": idx, "cases": cases, "ellipses": ells, "fits": fits}, f)
     i = [r["site"] for r in rows].index("IISC")
     de, dn = enu_velocity(omega(*PRESETS["india"]), np.array([float(rows[i]["lon"])]),
                           np.array([float(rows[i]["lat"])]))

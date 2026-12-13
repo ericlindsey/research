@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PRESETS, poleToVector, vectorToPole, siteFactors, transform, ellipse, rotationVelocity } from '../js/frames.js';
+import { PRESETS, poleToVector, vectorToPole, siteFactors, transform, ellipse, rotationVelocity, fitRotation,
+  fixedLine, projectOnLine, solveOnLine, poleSigmas } from '../js/frames.js';
 import { parseVelocities, unwrapLongitudes, toCSV, siteKey } from '../js/data.js';
 
 const here = new URL('.', import.meta.url);
@@ -47,7 +48,7 @@ test('default data: Panda & Lindsey (2024) plus Lindsey et al. (2023), deduplica
     const i = m.site.findIndex((s, k) => s === name && m.source[k] === 'Lindsey et al. (2023)');
     assert.ok(i >= 0, name);
     const out = { ve: new Float64Array(1), vn: new Float64Array(1) };
-    transform({ ve: [+ve], vn: [+vn] }, siteFactors([+lon], [+lat]), [0, 0, 0], wI, [0, 0], out);
+    transform({ ve: [+ve], vn: [+vn] }, siteFactors([+lon], [+lat]), [0, 0, 0], wI, out);
     worst = Math.max(worst, Math.abs(out.ve[0] - m.ve[i]), Math.abs(out.vn[0] - m.vn[i]));
     assert.equal(m.se[i], +se); assert.equal(m.sn[i], +sn);
   }
@@ -63,7 +64,7 @@ test('frame changes match the NumPy reference (every preset pair)', () => {
   for (const c of fixture.cases) {
     const pd = PRESETS.find((p) => p.id === c.data), pf = PRESETS.find((p) => p.id === c.frame);
     const out = { ve: new Float64Array(idx.length), vn: new Float64Array(idx.length) };
-    transform(d, f, poleToVector(pd.lat, pd.lon, pd.rate), poleToVector(pf.lat, pf.lon, pf.rate), [0, 0], out);
+    transform(d, f, poleToVector(pd.lat, pd.lon, pd.rate), poleToVector(pf.lat, pf.lon, pf.rate), out);
     for (let i = 0; i < idx.length; i++) {
       worst = Math.max(worst, Math.abs(out.ve[i] - c.ve[i]), Math.abs(out.vn[i] - c.vn[i]));
     }
@@ -93,10 +94,66 @@ test('relative plate motions are as published', () => {
   assert.ok(rel('sunda', 'itrf14', 103.68, 1.35)[0] > 20);
 });
 
-test('translation is subtracted', () => {
+const def = parseVelocities(readFileSync(new URL('../data/default-velocities.csv', here), 'utf8'));
+const defF = siteFactors(def.lon, def.lat);
+const wIndia = poleToVector(PRESETS[0].lat, PRESETS[0].lon, PRESETS[0].rate);
+const velIn = (wFrame, i) => {
   const out = { ve: new Float64Array(1), vn: new Float64Array(1) };
-  transform({ ve: [3], vn: [4] }, siteFactors([80], [20]), [0, 0, 0], [0, 0, 0], [1, 2], out);
-  assert.deepEqual([out.ve[0], out.vn[0]], [2, 2]);
+  transform({ ve: [def.ve[i]], vn: [def.vn[i]] }, defF.subarray(6 * i, 6 * i + 6), wIndia, wFrame, out);
+  return [out.ve[0], out.vn[0]];
+};
+
+test('box fit matches NumPy least squares (weighted and not)', () => {
+  for (const c of fixture.fits) {
+    const r = fitRotation(def, defF, c.idx, c.weighted);
+    const scaleW = Math.hypot(...c.w);
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(r.w[k] - c.w[k]) < 1e-9 * scaleW + 1e-20, `${c.box} w`);
+    for (let k = 0; k < 9; k++) assert.ok(Math.abs(r.cov[k] - c.cov[k]) <= 1e-6 * Math.abs(c.cov[k]) + 1e-30, `${c.box} cov`);
+    assert.ok(Math.abs(r.rms - c.rms) < 1e-9 && Math.abs(r.chi2 - c.chi2) < 1e-6 * c.chi2);
+    const sig = poleSigmas(r.w, r.cov);
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(sig[k] - c.sigmas[k]) < 1e-4 * c.sigmas[k], `${c.box} sigma ${k}`);
+  }
+  // peninsular India in the India frame: no rotation left to speak of
+  const pi = fixture.fits.find((c) => c.box === 'peninsular-india' && c.weighted);
+  assert.ok(vectorToPole(fitRotation(def, defF, pi.idx).w).rate < 0.01);
+});
+
+test('box fit recovers an exact rotation', () => {
+  const idx = [10, 200, 500, 820, 900];
+  const W = poleToVector(-12, 140, 0.71);
+  const d = { ...def, ve: Float64Array.from(def.ve), vn: Float64Array.from(def.vn) };
+  for (const i of idx) [d.ve[i], d.vn[i]] = rotationVelocity(W, def.lon[i], def.lat[i]);
+  for (const weighted of [true, false]) {
+    const r = fitRotation(d, defF, idx, weighted);
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(r.w[k] - W[k]) < 1e-12 * Math.hypot(...W));
+    assert.ok(r.rms < 1e-9);
+  }
+  assert.equal(fitRotation(def, defF, [3]), null);
+});
+
+test('holding a site fixed: every frame on the line keeps it at rest; sliders solve on the line', () => {
+  for (const name of ['IISC', 'LHAZ', 'SATG']) {
+    const i = def.site.indexOf(name);
+    const line = fixedLine(def.lon[i], def.lat[i], def.ve[i], def.vn[i], wIndia);
+    for (const t of [-1e-8, 0, 3e-9, 2e-8]) {
+      const v = velIn(line.p.map((x, k) => x + t * line.u[k]), i);
+      assert.ok(Math.hypot(...v) < 1e-9, `${name} t=${t}: ${v}`);
+    }
+    // project a preset onto the line, then move each slider
+    const start = projectOnLine(line, poleToVector(51.079, -94.632, 0.333));
+    for (const [key, value] of [['lat', 30], ['lon', -60], ['rate', 0.9], ['lat', -20], ['rate', -0.7]]) {
+      const sol = solveOnLine(line, key, value, 1, start.t);
+      assert.ok(sol, `${name} ${key}=${value}`);
+      const pole = vectorToPole(sol.w, sol.sign);
+      const got = key === 'lon' ? ((pole.lon - value + 540) % 360) - 180 : pole[key] - value;
+      assert.ok(Math.abs(got) < 1e-9, `${name} ${key}: ${pole[key]} vs ${value}`);
+      assert.ok(Math.hypot(...velIn(sol.w, i)) < 1e-9, `${name} still fixed after ${key}`);
+    }
+    // a rate smaller than the line's distance from the origin cannot hold the site
+    const dmin = Math.hypot(...projectOnLine(line, [0, 0, 0]).w);
+    const tiny = vectorToPole([dmin * 0.5, 0, 0]).rate;
+    assert.equal(solveOnLine(line, 'rate', tiny, 1, 0), null);
+  }
 });
 
 test('pole <-> vector round trip', () => {
@@ -155,4 +212,16 @@ test('CSV export round-trips through the parser', () => {
   assert.equal(back.n, d.n);
   assert.equal(back.site[100], d.site[100]);
   assert.ok(Math.abs(back.ve[100] - d.ve[100]) < 1e-4);
+});
+
+test('point in polygon (drawn selection shapes)', async () => {
+  globalThis.L = { Renderer: { extend: (o) => o } }; // layers.js extends Leaflet at import
+  const { pointInPolygon } = await import('../js/layers.js');
+  const sq = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assert.ok(pointInPolygon(5, 5, sq));
+  assert.ok(!pointInPolygon(15, 5, sq));
+  const c = [[0, 0], [10, 0], [10, 10], [5, 3], [0, 10]]; // concave: notch at the top
+  assert.ok(pointInPolygon(2, 2, c));
+  assert.ok(!pointInPolygon(5, 8, c));
+  assert.ok(pointInPolygon(9, 8, c));
 });

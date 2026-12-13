@@ -122,3 +122,20 @@ details.adv[open] summary::before { content: "▾ "; }
 /* Leaflet can leave hairline gaps between tiles on high-DPR screens; overlap
    the hillshade tiles by one CSS pixel so the background never shows through. */
 .hillshade .leaflet-tile { width: 257px !important; height: 257px !important; }
+
+/* ---- box selection for the frame fit */
+#boxlayer { position: fixed; inset: 0; z-index: 950; cursor: crosshair; touch-action: none; }
+#boxlayer[hidden], #selbox[hidden], #edithint[hidden] { display: none; }
+#lassosvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#lassopath { fill: rgba(31, 111, 224, 0.12); stroke: #1f6fe0; stroke-width: 2; stroke-dasharray: 6 4;
+  stroke-linejoin: round; }
+#tapfit.active { background: #2d6cdf; border-color: #4b8bff; }
+.pop button + button { margin-top: 6px; }
+#selbox { position: absolute; border: 2px dashed #1f6fe0; background: rgba(31, 111, 224, 0.12);
+  border-radius: 3px; pointer-events: none; }
+.boxhint { position: fixed; z-index: 960; top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 10px 8px 14px;
+  display: flex; align-items: center; gap: 10px; white-space: nowrap; cursor: default; }
+@media (max-width: 640px) {
+  .boxhint { top: auto; bottom: calc(80px + env(safe-area-inset-bottom)); white-space: normal;
+    width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; }
+}

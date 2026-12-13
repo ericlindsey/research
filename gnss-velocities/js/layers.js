@@ -173,7 +173,7 @@ export const CONFIDENCE = { '1': 1, '95': Math.sqrt(-2 * Math.log(0.05)) }; // 2
 
 /**
  * state: {data, vel: {ve, vn}, scale (px per mm/yr), ellipses, conf, maxSigma,
- *         siteNames, selected, fixSite, visible (Uint8Array, filled here)}
+ *         siteNames, selected, fixSite, fitSet (Uint8Array or null), visible (filled here)}
  */
 export function velocityDrawer(state) {
   return (ctx, map, bounds) => {
@@ -263,6 +263,9 @@ export function velocityDrawer(state) {
       ctx.lineWidth = 2;
       ctx.stroke();
     };
+    if (state.fitSet) {
+      for (let i = 0; i < n; i++) if (state.fitSet[i] && vis[i]) ring(i, '#16a34a', 5);
+    }
     ring(state.fixSite, '#1f6fe0', 6);
     ring(state.selected, '#f0a020', 8);
     // 5. site names
@@ -303,4 +306,14 @@ export function hitTest(state, lp, r) {
     if (dd < bd) { bd = dd; best = i; }
   }
   return best;
+}
+
+/** Whether (x, y) is inside the polygon [[x, y], ...] (even-odd rule; the path closes itself). */
+export function pointInPolygon(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
