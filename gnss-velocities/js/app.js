@@ -5,7 +5,7 @@ import { PRESETS, preset, poleToVector, vectorToPole, poleSigmas, siteFactors, t
   fixedLine, projectOnLine, solveOnLine } from './frames.js';
 import { parseVelocities, toCSV, siteKey } from './data.js';
 import { hillshadeLayer } from './hillshade.js';
-import { CanvasOverlay, basemapDrawer, velocityDrawer, hitTest, CONFIDENCE } from './layers.js';
+import { CanvasOverlay, basemapDrawer, velocityDrawer, hitTest, pointInPolygon, CONFIDENCE } from './layers.js';
 
 const DEFAULT_DATA = {
   url: 'data/default-velocities.csv',
@@ -40,7 +40,7 @@ const draw = {               // what the velocity layer reads
   data: null, vel: null, scale: settings.scale, ellipses: settings.ellipses, conf: settings.conf,
   maxSigma: Infinity, siteNames: settings.siteNames, selected: null, fixSite: null, fitSet: null,
 };
-let fit = null;              // the last box fit: {idx, res}, until the frame changes
+let fit = null;              // the sites chosen for a fit: {idx, res, held}, until the frame changes
 let dataset = { name: '', frame: DEFAULT_DATA.frame, isDefault: true };
 let factors = null;
 
@@ -201,37 +201,58 @@ function holdSite(i) {
 }
 
 function releaseSite() {
+  clearFit();
   settings.fixSite = null;
   update();
 }
 
-// ------------------------------------------------------------------ box fit
+// ------------------------------------------------------------------ fitting a frame to chosen sites
+//
+// fit = {idx: selected site indices, res: fitRotation result or null, held:
+// the frame holds the one selected site fixed}. Sites are chosen with a box,
+// a drawn shape or taps; while `editing`, a tap on a site adds or removes it
+// and the frame follows at once (one site: hold it fixed; two or more: the
+// best-fitting rotation).
+
+let editing = false, panelWasCollapsed = false;
 
 function clearFit() {
-  if (!fit) return;
+  if (!fit && !editing) return;
   fit = null;
   draw.fitSet = null;
   note('');
+  if (editing) stopEditing();
 }
 
-/** Fit a frame to the sites idx (indices), or hold the one site fixed. */
-function fitSites(idx) {
-  const d = draw.data;
-  if (!idx.length) { note('No sites in the box.', true); return; }
+/** Recompute the frame from the selected sites. */
+function applyFit() {
+  const d = draw.data, idx = fit.idx;
+  draw.fitSet = new Uint8Array(d.n);
+  for (const i of idx) draw.fitSet[i] = 1;
+  fit.res = null;
+  if (idx.length === 0) {
+    if (fit.held) { settings.fixSite = null; fit.held = false; }
+    update();
+    note('No sites selected: tap sites to add them.');
+    refreshEditHint();
+    return;
+  }
   if (idx.length === 1) {
-    holdSite(idx[0]);
-    note(`One site in the box: the frame now holds ${d.site[idx[0]]} fixed.`);
+    settings.fixSite = siteKey(d, idx[0]);
+    settings.frame = 'custom';
+    fit.held = true;
+    update();
+    note(`One site selected: the frame holds ${d.site[idx[0]]} fixed. Add another to fit a rotation.`);
+    refreshEditHint();
     return;
   }
   const res = fitRotation(d, factors, idx, settings.fitWeighted);
-  if (!res) { note('These sites do not determine a rotation.', true); return; }
-  settings.fixSite = null;
+  if (!res) { update(); note('These sites do not determine a rotation.', true); refreshEditHint(); return; }
+  if (fit.held) { settings.fixSite = null; fit.held = false; }
   settings.frame = 'custom';
   const wF = frameVector(dataset.frame).map((x, k) => x + res.w[k]);
   setPoleVector(wF, 1);
-  fit = { idx, res };
-  draw.fitSet = new Uint8Array(d.n);
-  for (const i of idx) draw.fitSet[i] = 1;
+  fit.res = res;
   update();
   // Weighted: formal uncertainties, scaled by sqrt(chi2/dof) when the misfit
   // is larger than the data uncertainties explain (chi2/dof > 1).
@@ -244,63 +265,140 @@ function fitSites(idx) {
     `${pm(p.lat, sl, 2)}°N, ${pm(p.lon, so, 2)}°E, ${pm(p.rate, sr, 3)}°/Myr ` +
     `(1σ${scaled ? ', scaled by √(χ²/dof)' : ''}). RMS residual ${res.rms.toFixed(2)} mm/yr` +
     (settings.fitWeighted && res.dof > 0 ? `, χ²/dof ${chi2nu.toFixed(1)}.` : '.'));
-  if (PHONE && $('panel').classList.contains('collapsed')) $('collapse').click();
+  refreshEditHint();
+}
+
+/** A new selection (from a box or a shape): fit it, then let taps adjust it. */
+function fitSites(idx) {
+  if (!idx.length) { note('No sites inside: try again, or tap sites to add them.', true); return; }
+  if (fit && fit.held) settings.fixSite = null;
+  fit = { idx, res: null, held: false };
+  startEditing();
+  applyFit();
+}
+
+/** Add the site to the selection, or take it out. */
+function toggleSite(i) {
+  if (!fit) {
+    // starting from a held site: it is the first one selected
+    const held = settings.fixSite != null ? findSite(draw.data, settings.fixSite) : -1;
+    fit = { idx: held >= 0 && held !== i ? [held] : [], res: null, held: held >= 0 };
+  }
+  const k = fit.idx.indexOf(i);
+  if (k >= 0) fit.idx.splice(k, 1);
+  else fit.idx.push(i);
+  applyFit();
 }
 
 function refit() {
-  if (fit) fitSites(fit.idx);
+  if (fit) applyFit();
 }
 
-// Drag a box: a transparent layer over the map takes the pointer while active.
-let boxStart = null, panelWasCollapsed = false;
-function startBox() {
-  if (!draw.data) return;
-  $('boxlayer').hidden = false;
-  const panel = $('panel');
-  panelWasCollapsed = panel.classList.contains('collapsed');
-  if (PHONE && !panelWasCollapsed) $('collapse').click();
+function startEditing() {
+  if (!editing) {
+    editing = true;
+    panelWasCollapsed = $('panel').classList.contains('collapsed');
+    if (PHONE && !panelWasCollapsed) $('collapse').click();
+  }
+  if (!fit) {
+    const held = settings.fixSite != null ? findSite(draw.data, settings.fixSite) : -1;
+    fit = { idx: held >= 0 ? [held] : [], res: null, held: held >= 0 };
+    draw.fitSet = new Uint8Array(draw.data.n);
+    if (held >= 0) draw.fitSet[held] = 1;
+    note(held >= 0 ? `${draw.data.site[held]} is selected: tap more sites to fit a rotation.` : 'Tap sites to add them to the fit.');
+  }
+  if (popup) map.closePopup(popup);
+  refreshEditHint();
 }
-function endBox(rect) {
+
+function stopEditing() {
+  editing = false;
+  if (fit && !fit.idx.length) { fit = null; draw.fitSet = null; }
+  if (PHONE && !panelWasCollapsed && $('panel').classList.contains('collapsed')) $('collapse').click();
+  refreshEditHint();
+  velLayer.redraw();
+}
+
+function refreshEditHint() {
+  $('edithint').hidden = !editing;
+  $('tapfit').classList.toggle('active', editing);
+  if (!editing) return;
+  const n = fit ? fit.idx.length : 0;
+  const what = n === 0 ? 'Tap sites to add them' : n === 1 ? '1 site (held fixed): tap to add or remove'
+    : `${n} sites${fit.res ? `, RMS ${fit.res.rms.toFixed(1)} mm/yr` : ''}: tap to add or remove`;
+  $('edittext').textContent = what;
+}
+
+// Drawing a selection: a transparent layer over the map takes the pointer
+// while active, so the map does not pan. Box: drag a rectangle. Shape: draw
+// freehand around the sites; the path is closed back to its start.
+let drawMode = null, drawPts = null;
+function startDraw(mode) {
+  if (!draw.data) return;
+  drawMode = mode;
+  if (popup) map.closePopup(popup);
+  $('boxtext').textContent = mode === 'box' ? 'Drag a box around the sites to fit' : 'Draw around the sites to fit';
+  $('boxlayer').hidden = false;
+  if (!editing) panelWasCollapsed = $('panel').classList.contains('collapsed');
+  if (PHONE && !$('panel').classList.contains('collapsed')) $('collapse').click();
+}
+function endDraw(poly) {
   $('boxlayer').hidden = true;
   $('selbox').hidden = true;
-  boxStart = null;
-  if (PHONE && !panelWasCollapsed && $('panel').classList.contains('collapsed')) $('collapse').click();
-  if (!rect) return;
+  $('lassopath').setAttribute('points', '');
+  drawPts = null;
+  if (!poly) {
+    if (!editing && PHONE && !panelWasCollapsed && $('panel').classList.contains('collapsed')) $('collapse').click();
+    return;
+  }
   const d = draw.data, idx = [];
   for (let i = 0; i < d.n; i++) {
     if (!draw.visible || !draw.visible[i]) continue; // hidden by the sigma filter or off screen
     const p = map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
-    if (p.x >= rect.x0 && p.x <= rect.x1 && p.y >= rect.y0 && p.y <= rect.y1) idx.push(i);
+    if (pointInPolygon(p.x, p.y, poly)) idx.push(i);
   }
   fitSites(idx);
 }
-function boxEvents() {
-  const layer = $('boxlayer'), box = $('selbox');
+function drawEvents() {
+  const layer = $('boxlayer'), box = $('selbox'), path = $('lassopath');
   const pt = (e) => { const r = map.getContainer().getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const rectOf = (a, b) => ({ x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), y0: Math.min(a[1], b[1]), y1: Math.max(a[1], b[1]) });
+  const rectPoly = (a, b) => [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+  const showBox = (a, b) => Object.assign(box.style, { left: Math.min(a[0], b[0]) + 'px', top: Math.min(a[1], b[1]) + 'px',
+    width: Math.abs(b[0] - a[0]) + 'px', height: Math.abs(b[1] - a[1]) + 'px' });
   layer.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.boxhint')) return;
     e.preventDefault();
     layer.setPointerCapture(e.pointerId);
-    boxStart = pt(e);
-    Object.assign(box.style, { left: boxStart[0] + 'px', top: boxStart[1] + 'px', width: '0px', height: '0px' });
-    box.hidden = false;
+    drawPts = [pt(e)];
+    if (drawMode === 'box') { showBox(drawPts[0], drawPts[0]); box.hidden = false; }
   });
   layer.addEventListener('pointermove', (e) => {
-    if (!boxStart) return;
-    const r = rectOf(boxStart, pt(e));
-    Object.assign(box.style, { left: r.x0 + 'px', top: r.y0 + 'px', width: r.x1 - r.x0 + 'px', height: r.y1 - r.y0 + 'px' });
+    if (!drawPts) return;
+    const q = pt(e);
+    if (drawMode === 'box') { drawPts[1] = q; showBox(drawPts[0], q); return; }
+    const last = drawPts[drawPts.length - 1];
+    if (Math.hypot(q[0] - last[0], q[1] - last[1]) < 3) return;
+    drawPts.push(q);
+    path.setAttribute('points', drawPts.map((p) => p.join(',')).join(' '));
   });
   layer.addEventListener('pointerup', (e) => {
-    if (!boxStart) return;
-    const r = rectOf(boxStart, pt(e));
-    // a tap rather than a drag: keep waiting for a box
-    if (r.x1 - r.x0 < 6 && r.y1 - r.y0 < 6) { boxStart = null; box.hidden = true; return; }
-    endBox(r);
+    if (!drawPts) return;
+    const poly = drawMode === 'box' ? rectPoly(drawPts[0], pt(e)) : drawPts;
+    const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+    // a tap rather than a drag: keep waiting
+    if (poly.length < 3 || (Math.max(...xs) - Math.min(...xs) < 6 && Math.max(...ys) - Math.min(...ys) < 6)) {
+      drawPts = null; box.hidden = true; path.setAttribute('points', ''); return;
+    }
+    endDraw(poly);
   });
-  layer.addEventListener('pointercancel', () => endBox(null));
-  $('boxcancel').addEventListener('click', () => endBox(null));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !layer.hidden) endBox(null); });
+  layer.addEventListener('pointercancel', () => endDraw(null));
+  $('boxcancel').addEventListener('click', () => endDraw(null));
+  $('editdone').addEventListener('click', stopEditing);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!layer.hidden) endDraw(null);
+    else if (editing) stopEditing();
+  });
 }
 
 /** Index of the site with this key (name@lon,lat); a bare name (older settings) matches by name. */
@@ -319,7 +417,7 @@ function frameLabel() {
   if (pr && pr.id === 'itrf14') s = 'ITRF2014';
   else if (pr) s = `${pr.name} fixed (${pr.cite})`;
   else {
-    s = `${fit ? `Best fit to ${fit.res.n} sites` : 'Custom pole'}: ${fmt(p.lat, 2)}°N ${fmt(p.lon, 2)}°E ${fmt(p.rate, 3)}°/Myr`;
+    s = `${fit && fit.res ? `Best fit to ${fit.res.n} sites` : 'Custom pole'}: ${fmt(p.lat, 2)}°N ${fmt(p.lon, 2)}°E ${fmt(p.rate, 3)}°/Myr`;
   }
   if (settings.fixSite != null) s += `, holding ${fixName()} fixed`;
   return s;
@@ -395,9 +493,11 @@ function buildControls() {
     nstep: 0.001, min: -10, max: 10, get: () => settings.pole.rate, set: custom('rate'),
     format: (v) => +v.toFixed(4) }));
   $('clearfix').addEventListener('click', releaseSite);
-  $('boxfit').addEventListener('click', startBox);
+  $('boxfit').addEventListener('click', () => startDraw('box'));
+  $('lassofit').addEventListener('click', () => startDraw('lasso'));
+  $('tapfit').addEventListener('click', () => (editing ? stopEditing() : startEditing()));
   $('fitweighted').addEventListener('change', () => { settings.fitWeighted = $('fitweighted').checked; refit(); save(); });
-  boxEvents();
+  drawEvents();
 
   // vectors
   const vec = $('vecrows');
@@ -508,6 +608,7 @@ function refreshLegend() {
 let popup = null;
 map.on('click', (e) => {
   const i = hitTest(draw, map.latLngToLayerPoint(e.latlng), PHONE ? 26 : 18);
+  if (editing) { if (i != null) toggleSite(i); return; } // taps choose sites for the fit
   draw.selected = i;
   velLayer.redraw();
   if (i == null) { if (popup) map.closePopup(popup); return; }
@@ -523,7 +624,8 @@ function popupContent(i) {
   const f = (x, n = 2) => (x < 0 ? '−' : '') + Math.abs(x).toFixed(n);
   const speed = Math.hypot(v.ve[i], v.vn[i]);
   const az = (Math.atan2(v.ve[i], v.vn[i]) * 180 / Math.PI + 360) % 360;
-  const fixed = settings.fixSite === siteKey(d, i);
+  const fixed = settings.fixSite === siteKey(d, i) && !(fit && fit.held);
+  const inFit = !!(fit && fit.idx.includes(i));
   const el = document.createElement('div');
   el.className = 'pop';
   el.innerHTML = `<b class="site"></b> <span class="coords">${d.lon[i].toFixed(3)}°E, ${d.lat[i].toFixed(3)}°N</span>
@@ -533,13 +635,18 @@ function popupContent(i) {
       <tr><td>Speed</td><td class="n">${speed.toFixed(2)}</td><td>mm/yr, toward ${az.toFixed(0)}°</td></tr>
     </table>
     <div class="src"></div>
-    <button class="${fixed ? 'off' : ''}">${fixed ? 'Release this site' : 'Hold this site fixed'}</button>`;
+    <button class="hold ${fixed ? 'off' : ''}">${fixed ? 'Release this site' : 'Hold this site fixed'}</button>
+    <button class="fitbtn off">${inFit ? 'Remove from fit' : 'Add to fit'}</button>`;
   el.querySelector('.site').textContent = d.site[i];
   el.querySelector('.src').textContent = d.source[i] ? `Source: ${d.source[i]}` : '';
-  el.querySelector('button').addEventListener('click', () => {
+  // stopPropagation: these handlers replace the popup's content, and Leaflet
+  // would then not see that the click came from the popup and pass it to the map
+  el.querySelector('.hold').addEventListener('click', (e) => {
+    e.stopPropagation();
     if (fixed) releaseSite();
     else holdSite(i);
   });
+  el.querySelector('.fitbtn').addEventListener('click', (e) => { e.stopPropagation(); toggleSite(i); });
   return el;
 }
 
@@ -553,9 +660,7 @@ function setData(d, name, frame, isDefault) {
   draw.data = d;
   draw.vel = { ve: new Float64Array(d.n), vn: new Float64Array(d.n) };
   draw.selected = null;
-  fit = null;
-  draw.fitSet = null;
-  note('');
+  clearFit();
   if (popup) map.closePopup(popup);
   factors = siteFactors(d.lon, d.lat);
   dataset = { name, frame, isDefault };
@@ -619,4 +724,4 @@ loadDefault(!settings.view);
 map.on('moveend', refreshControls);
 
 // test hook (read-only use by test/check.mjs)
-window.__gnss = { map, settings, draw, update, selectFrame, get dataset() { return dataset; }, CONFIDENCE };
+window.__gnss = { map, settings, draw, update, selectFrame, get dataset() { return dataset; }, get fit() { return fit; }, CONFIDENCE };

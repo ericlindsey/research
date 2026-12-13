@@ -213,3 +213,15 @@ test('CSV export round-trips through the parser', () => {
   assert.equal(back.site[100], d.site[100]);
   assert.ok(Math.abs(back.ve[100] - d.ve[100]) < 1e-4);
 });
+
+test('point in polygon (drawn selection shapes)', async () => {
+  globalThis.L = { Renderer: { extend: (o) => o } }; // layers.js extends Leaflet at import
+  const { pointInPolygon } = await import('../js/layers.js');
+  const sq = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assert.ok(pointInPolygon(5, 5, sq));
+  assert.ok(!pointInPolygon(15, 5, sq));
+  const c = [[0, 0], [10, 0], [10, 10], [5, 3], [0, 10]]; // concave: notch at the top
+  assert.ok(pointInPolygon(2, 2, c));
+  assert.ok(!pointInPolygon(5, 8, c));
+  assert.ok(pointInPolygon(9, 8, c));
+});

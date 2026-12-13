@@ -307,3 +307,13 @@ export function hitTest(state, lp, r) {
   }
   return best;
 }
+
+/** Whether (x, y) is inside the polygon [[x, y], ...] (even-odd rule; the path closes itself). */
+export function pointInPolygon(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
