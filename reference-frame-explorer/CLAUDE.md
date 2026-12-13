@@ -4,12 +4,14 @@ An interactive map of horizontal GNSS velocities (arrows with error
 ellipses) whose reference frame can be changed live: presets (India, ITRF2014,
 Myanmar, Sunda), any of the 50 plates of GSRM v2.1 (Kreemer et al. 2014), a
 custom Euler pole, the best-fitting frame for sites you choose (box, drawn
-shape or taps), or a frame that holds one site at rest. The default data is
-the Panda & Lindsey (2024) compilation merged with the Myanmar velocities of
-Lindsey et al. (2023) (918 sites); **Global (NGL)** loads a bundled copy of
-the Nevada Geodetic Laboratory's MIDAS IGS20 velocities (about 22 000 sites);
-users can upload their own table in the same column order, or a raw MIDAS
-file. Phone first; the map fills the screen and the controls are a
+shape or taps), or a frame that holds one site at rest. Several datasets
+can be shown at once, each in its own colour (the user can change it):
+**India, Himalaya, Myanmar** (the Panda & Lindsey 2024 compilation merged
+with the Myanmar velocities of Lindsey et al. 2023, 918 sites, on at first),
+**China** (Wang & Shen 2020, 3273 sites), **Global (NGL MIDAS)** (a bundled
+copy of the Nevada Geodetic Laboratory's MIDAS IGS20 velocities, about
+22 000 sites), and any number of uploads (a table in the same column order,
+or a raw MIDAS file). Phone first; the map fills the screen and the controls are a
 translucent panel (bottom sheet on phones), in the style of
 `ericlindsey/visualquakes`.
 
@@ -30,12 +32,35 @@ translucent panel (bottom sheet on phones), in the style of
    with σ ≥ 999 mm/yr (MIDAS's 9999.999 "no uncertainty") skipped, source
    `NGL MIDAS <first>–<last epoch>`; the same rules as
    `tools/update-midas.py`, which makes `data/midas-igs20.csv`.
+   - **Datasets** (`sets` in `app.js`): the bundled ones (`BUNDLED`: key,
+     label, file, data frame, colour) and uploads (`upload1`, `upload2`, …,
+     ITRF2014 unless the user picks another frame in their row). Each keeps
+     its parsed table (`raw`) and its own frame. `rebuild()` joins the shown
+     sets into one table `draw.data` with every velocity rotated to ITRF2014
+     (so the app's data frame is always ITRF2014, `ZERO`), and adds per site
+     `tag` (the set's key) and `norm` (the name in capitals without
+     punctuation), and `ranges` ([{set, start, end, color}], drawn global
+     first, then China, the default set and uploads, so the denser sets sit
+     underneath). Rebuilding clears the fit and the selection. `siteKey` is
+     `tag:name@lon,lat`.
+   - **China** (`data/china-wang-shen-2020.csv`, from the verbatim
+     `wang-shen-2020.raw` by `tools/convert-wang-shen.py`) is relative to
+     stable Eurasia, but which Eurasia pole is not in the copy we have. Its
+     data frame `ws2020` (`DATA_FRAMES` in `frames.js`) is the rotation that
+     best maps it onto the MIDAS velocities at 141 shared stations (RMS 0.73
+     mm/yr; `convert-wang-shen.py --fit`); it is within 0.5 mm/yr of GSRM's
+     Eurasia over China. A unit test checks the tie.
+   - **Same station in several sets** (`sameStation`): the same normalized
+     name within 2 km. The popup then lists each set's velocity under its
+     colour swatch and label (compact, two lines each, when there are two or
+     more), with "(as NAME)" when a set spells the name differently.
 2. **Frames** (`js/frames.js`). Every frame is a rotation vector ω (rad/yr,
    Earth-centred Cartesian) relative to ITRF2014; the Euler pole (lat, lon,
    rate) is only its display form (`poleToVector`, `vectorToPole`, which can
    keep a negative rate). Shown velocity: `v_F = v_D − (ω_F − ω_D) × r`, with
-   `D` the frame of the data (the "Frame of file" select; India for the
-   default data, ITRF2014 assumed for uploads) and `F` the chosen frame. It
+   `D` the frame of the data (each set's own; all are rotated to ITRF2014
+   when the sets are joined, so in the app `D` = ITRF2014) and `F` the
+   chosen frame. It
    is linear in ω, and everything below uses that. A spherical Earth
    (R = 6371 km); per-site factors `a = r × east`, `b = r × north` are
    computed once per dataset (`siteFactors`), so the east and north velocity
@@ -56,13 +81,16 @@ translucent panel (bottom sheet on phones), in the style of
      for lon, root nearest the current t), which sets the other two; values
      no frame on the line has (e.g. a rate below the line's distance from
      the origin) are refused with a note. `update()` re-projects every time,
-     so the site stays at rest if the data frame changes. The fixed site is
-     stored as `siteKey` (`name@lon,lat`), since names repeat (CHAU, RANG,
-     HNLE). Selecting a preset releases it and clears a fit.
+     so the site stays at rest if the datasets change. The fixed site is
+     stored as `siteKey` (`tag:name@lon,lat`), since names repeat (CHAU, RANG,
+     HNLE, and across sets); a key without the tag (older settings) matches
+     the first such site. Selecting a preset releases it and clears a fit.
    - **Plates** (`PLATES`): the GSRM v2.1 poles relative to IGS08, copied from
      Kreemer's file `poles.IGS08` (`data/gsrm-v2.1-poles-igs08.txt`, a unit
-     test checks every value), ids `gsrm-XX`; `preset(id)` finds presets and
-     plates. IGS08 is used as ITRF2014 (and IGS20 data as ITRF2014): the
+     test checks every value), ids `gsrm-XX`; `preset(id)` finds presets, plates and data
+     frames. While the global data is shown, six large plates get their own
+     buttons under the presets (`QUICK_PLATES`: Eurasia, N. America, Pacific,
+     S. America, Australia, Africa); the list then offers the rest. IGS08 is used as ITRF2014 (and IGS20 data as ITRF2014): the
      ITRF2014 rotation rate is aligned to ITRF2008's and ITRF2020's to
      ITRF2014's, so they share their rotation; only translation rates differ,
      by a few tenths of a mm/yr. These are the poles NGL applies to its own
@@ -82,7 +110,8 @@ translucent panel (bottom sheet on phones), in the style of
      and zoom animations; we redraw it all in `_update` / `redraw()`. The
      basemap layer draws borders, plate boundaries and labels (greedy
      collision boxes; Natural Earth min-zoom fields decide what may show).
-     The velocity layer draws ellipses at the tips, haloed arrows, stations,
+     The velocity layer draws, set by set in its colour, ellipses at the
+     tips, haloed arrows and stations (white with a coloured ring), then
      the fixed (blue ring), fitted (green rings) and selected (orange ring)
      sites, and site names.
      Arrow length is in screen pixels (`scale` px per mm/yr), not map units.
@@ -111,13 +140,14 @@ translucent panel (bottom sheet on phones), in the style of
      sites, one (held fixed through `fixSite`), or a rotation fit. On phones
      the panel tucks away while drawing or editing and comes back on Done.
      Zoom to the area first: the map does not move while drawing.
-   - Legend (a Leaflet control): a round-valued arrow, ellipse confidence and
-     the frame. Phones: legend and scale top-left, attribution top-right,
+   - Legend (a Leaflet control): a round-valued arrow, ellipse confidence,
+     the colours of the shown sets (when there are two or more) and the frame. Phones: legend and scale top-left, attribution top-right,
      no zoom buttons (pinch).
 4. **Settings** are saved in localStorage (`reference-frame-explorer/settings/v1`;
    read from the old `gnss-velocities/settings/v1` if missing),
-   including the map view and which bundled dataset is shown (`data`:
-   `default` or `global`). Uploaded data is not saved.
+   including the map view and, per bundled set, whether it is shown and its
+   colour (`sets`: {key: {on, color}}; the v0.5 `data: 'global'` is read as
+   global on, default off). Uploaded data is not saved.
 
 ## Services
 
@@ -125,7 +155,8 @@ translucent panel (bottom sheet on phones), in the style of
   `s3.amazonaws.com/elevation-tiles-prod`, keyless, CORS `*`. Attribution
   (in the map and About) links to the Joerd sources list as its terms ask.
 - Everything else ships with the app: Leaflet, `data/basemap.json`
-  (Natural Earth, PB2002), the velocities. No CDN.
+  (Natural Earth, PB2002), the velocities. No CDN. (The China data came from
+  FICORO_GNSS on GitHub once, by hand; the app does not call it.)
 - **Nevada Geodetic Laboratory** (`geodesy.unr.edu`) is *not* called by the
   app: its server sends no CORS header, so a page on another origin cannot
   read `midas.IGS.txt`. `tools/update-midas.py` downloads it and writes
@@ -138,18 +169,22 @@ translucent panel (bottom sheet on phones), in the style of
 ```
 index.html               the page: map, panel (frame, vectors, map, data), About text
 style.css                dark glass panel over a light map; bottom sheet under 640 px
-js/app.js                state, controls, popups, upload/download, legend
-js/frames.js             rotation vectors, frame transform, rotation fit, fixed-site line, ellipses (presets and GSRM plates here)
+js/app.js                state, datasets, controls, popups, upload/download, legend
+js/frames.js             rotation vectors, frame transform, rotation fit, fixed-site line, ellipses (presets, GSRM plates
+                         and data frames here)
 js/data.js               parse uploads / bundled CSV / MIDAS files, CSV export
 js/hillshade.js          terrain tiles -> shaded canvas tiles
 js/layers.js             canvas overlays: basemap and velocities, hit testing, point in polygon
-data/                    default-velocities.csv (loaded; built), the two source tables
-                         verbatim, midas-igs20.csv (global; built), the GSRM pole files
-                         verbatim, basemap.json, README.md (sources, frames, duplicates)
+data/                    default-velocities.csv (built), the two source tables verbatim,
+                         china-wang-shen-2020.csv (built) and wang-shen-2020.raw (verbatim),
+                         midas-igs20.csv (global; built), the GSRM pole files verbatim,
+                         basemap.json, README.md (sources, frames, duplicates)
 vendor/leaflet/          Leaflet 1.9.4 (BSD-2-Clause, LICENSE included)
-tools/                   convert-velocities.py, merge-default.py, build-basemap.py, update-midas.py
+tools/                   convert-velocities.py, merge-default.py, build-basemap.py, update-midas.py,
+                         convert-wang-shen.py
 test/unit.test.mjs       node tests (frames and fits vs NumPy fixture, GSRM plates vs the GSRM file and
-                         NGL's plate-fixed files, fixed-site line, plate motions, parsers, point in polygon)
+                         NGL's plate-fixed files, China data and tie, fixed-site line, plate motions, parsers,
+                         point in polygon)
 test/frames_reference.py writes test/fixtures/frames.json with NumPy (frame changes, box fits)
 test/ngl_reference.py    writes test/fixtures/ngl-plate-fixed.json from NGL's IGS20 and plate-fixed MIDAS files
 test/fixtures/           frames.json, ngl-plate-fixed.json, midas-sample.txt (raw) and .csv (converted)
@@ -159,9 +194,10 @@ test/check.mjs           browser check (Playwright), screenshots to test/out/
 ## Verifying
 
 ```
-node --test test/unit.test.mjs        # 19 tests
+node --test test/unit.test.mjs        # 21 tests
 python3 tools/merge-default.py        # only if a source table or the India pole changes
-python3 tools/update-midas.py         # refresh the global data from NGL (or give it a local midas.IGS.txt)
+python3 tools/update-midas.py         # refresh the global data from NGL (or give it a local midas.IGS.txt), by hand
+python3 tools/convert-wang-shen.py --fit  # rebuild the China CSV; re-check the tie after a MIDAS refresh (needs numpy)
 python3 test/frames_reference.py      # if frames, presets or the default data change (needs numpy)
 python3 test/ngl_reference.py [DIR]   # if the plates change (downloads from NGL without DIR)
 node test/check.mjs                   # headless Chromium, desktop + iPhone 13
@@ -178,19 +214,32 @@ popup), weighting refits, a drawn triangle selects the sites an independent
 point-in-polygon test finds, tapping one site holds it fixed and a second
 fits a rotation, on a phone tapping three sites fits them with the banner
 clear of the legend and panel, a site named twice
-(CHAU) can be fixed without fixing its namesake, the CSV download has every
-site with its source, an upload with a header, correlations and a bad line is
-read, and so is a raw MIDAS file; the global data loads with its date, the
-plate list has 50 plates, Australia fixed leaves TIDB at rest (and IISC not),
-a redraw of the global data at zoom 3 takes under 300 ms, a preset button
-clears the plate list, the dataset choice survives a reload, and on a phone
-Eurasia fixed leaves WTZR at rest. Then look at the screenshots in `test/out/` (desktop India, Sunda,
-Myanmar-in-Sunda, fixed-site, box drag, fit editing, shape drawing, box fit
-and global Australia-fixed views; phone sheet, collapsed, box mode, tap fit,
-global Eurasia-fixed and About). For map changes, also
+(CHAU) can be fixed without fixing its namesake (and an untagged old key still
+works), the CSV download has every site with its source, an upload with a
+header, correlations and a bad line is added beside the default data and
+changing its frame moves it, a raw MIDAS file is added too, and both can be
+removed; turning on the global data shows its date and six plate buttons,
+Australia fixed leaves TIDB at rest (and IISC not), a redraw of the default
+and global data at zoom 3 takes under 300 ms, a plate from the list then a
+preset button clears the list; with China on too, five shared stations agree
+with MIDAS (median under 1 mm/yr, each under 3), the LHAS popup lists both
+sets, a colour change reaches the layer and the legend lists three sets, the
+sets and colours survive a reload, turning global off removes the plate
+buttons; on a phone Eurasia fixed leaves WTZR at rest and the two-entry LHAS
+popup is clear of the legend and the sheet. Then look at the screenshots in
+`test/out/` (desktop India, Sunda, Myanmar-in-Sunda, fixed-site, box drag,
+fit editing, shape drawing, box fit, uploads, global Australia-fixed, three
+datasets and shared-station popup; phone sheet, collapsed, box mode, tap fit,
+global Eurasia-fixed, shared-station popup and About). For map changes, also
 look at a zoomed-in phone view (seams, label density).
 
-When adding a dataset to the default: keep the published table verbatim in
+When adding a bundled dataset: keep the published table verbatim in `data/`
+with a script in `tools/` that converts it, document it in `data/README.md`,
+add it to `BUNDLED` with its data frame (a `PRESETS`/`PLATES` id, or a
+`DATA_FRAMES` entry with its source) and a colour, cite it in the About text,
+and add a unit test that checks the CSV against the verbatim table.
+
+When adding a dataset to the default set: keep the published table verbatim in
 `data/`, extend `tools/merge-default.py` (frame rotation, duplicates rule),
 document it in `data/README.md`, and add a unit test that checks its rows in
 `default-velocities.csv` against the JS frame code.

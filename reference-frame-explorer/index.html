@@ -36,6 +36,14 @@
     <a href="https://doi.org/10.1016/j.epsl.2023.118384" target="_blank" rel="noopener">doi:10.1016/j.epsl.2023.118384</a>,
     rotated from ITRF2014 with the India pole below. Where a site is in both,
     the Lindsey et al. (2023) solution is shown. Tap a site to see its source.</p>
+    <p><b>China</b> (3,273 sites, Eurasia-fixed): Wang, M. &amp; Shen, Z.-K. (2020),
+    Present-day crustal deformation of continental China derived from GPS and its tectonic
+    implications, <i>J. Geophys. Res. Solid Earth</i> 125,
+    <a href="https://doi.org/10.1029/2019JB018774" target="_blank" rel="noopener">doi:10.1029/2019JB018774</a>,
+    as compiled in FICORO_GNSS (Castro-Perdomo 2024,
+    <a href="https://doi.org/10.5281/zenodo.13921189" target="_blank" rel="noopener">doi:10.5281/zenodo.13921189</a>).
+    Their Eurasia frame is tied to the global data by the rotation that best fits the
+    141 stations both share (RMS 0.7 mm/yr).</p>
     <p><b>Global data</b> (about 22,000 sites, IGS20): the MIDAS velocities of the
     <a href="https://geodesy.unr.edu/" target="_blank" rel="noopener">Nevada Geodetic Laboratory</a>,
     Blewitt, G., Hammond, W. C. &amp; Kreemer, C. (2018), <i>Eos</i> 99,
@@ -60,6 +68,9 @@
       as in GSRM. These are the poles NGL uses for its plate-fixed velocities.
       Pole uncertainties are not propagated: ellipses show the data's own
       uncertainties.</p>
+    <p><b>Several datasets at once</b>: tick any of them under Data, each in its own
+    colour (tap the colour to change it). Where datasets share a station (same name,
+    within 2 km), its popup lists every velocity.</p>
     <p><b>Your own data</b>: upload a CSV or text file with the columns
     <code>site, lon, lat, ve, vn, se, sn</code> (mm/yr, 1σ), optionally an
     8th column with the east–north correlation, or a MIDAS velocity file from NGL
@@ -127,16 +138,9 @@
     <div class="group">
       <div class="gtitle">Data</div>
       <div class="note" id="datanote"></div>
-      <div class="scenrow">
-        <label for="dataframe">Frame of file</label>
-        <select id="dataframe"></select>
-      </div>
+      <div id="setlist"></div>
       <div class="btnrow">
         <button class="btn" id="upload">Upload…</button>
-        <button class="btn" id="defaultdata">Default data</button>
-        <button class="btn" id="globaldata">Global (NGL)</button>
-      </div>
-      <div class="btnrow">
         <button class="btn" id="download">Download CSV</button>
       </div>
       <input type="file" id="file" accept=".csv,.txt,.dat,.vel,.tsv,text/plain,text/csv" hidden>

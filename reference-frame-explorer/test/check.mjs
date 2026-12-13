@@ -71,7 +71,7 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.mouse.click(pt[0], pt[1]);
   await page.locator('.pop').waitFor();
   assert.equal(await page.locator('.pop .site').textContent(), 'HYDE');
-  assert.equal(await page.locator('.pop .src').textContent(), 'Source: Panda & Lindsey (2024)');
+  assert.equal((await page.locator('.pop .src').textContent()).trim(), 'India, Himalaya, Myanmar: Panda & Lindsey (2024)');
   await page.locator('.pop .hold').click();
   const atRest = async (msg) => {
     const [x, y] = await vel(page, 'HYDE');
@@ -228,28 +228,39 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.match(text.split('\n')[1], /^site,lon,lat/);
   assert.equal(text.trim().split('\n').length, 920);
   assert.match(text, /\nSATG,.*,Lindsey et al\. \(2023\)\n/);
-  // upload (with correlations)
+  // upload (with correlations): a dataset of its own, shown with the default data
   const csv = 'site lon lat ve vn se sn rho\nAAA 100 10 10 20 2 1 0.8\nBBB 102 12 -5 3 1 1 0\nbad line\n';
   await writeFile(join(out, 'upload.txt'), csv);
   await page.locator('#file').setInputFiles(join(out, 'upload.txt'));
-  await page.waitForFunction(() => window.__app.draw.data.n === 2);
+  await page.waitForFunction(() => window.__app.draw.data.n === 920);
   assert.match(await page.locator('#datamsg').textContent(), /Loaded 2 sites with correlations\. Skipped 1 line/);
+  assert.equal(await page.locator('.setrow').count(), 4);
+  // its frame can be changed: in India-fixed, AAA's velocity moves by India's motion
+  [e, n] = await vel(page, 'AAA');
+  await page.locator('.setrow[data-key="upload1"] .sframe').selectOption('india');
+  const [e2, n2] = await vel(page, 'AAA');
+  assert.ok(Math.hypot(e2 - e, n2 - n) > 20, `AAA did not move with its frame: ${e},${n} -> ${e2},${n2}`);
   // a raw NGL MIDAS file uploads too (27 columns, m/yr)
   await page.locator('#file').setInputFiles(join(root, 'test', 'fixtures', 'midas-sample.txt'));
-  await page.waitForFunction(() => window.__app.draw.data.n === 33);
+  await page.waitForFunction(() => window.__app.draw.data.n === 953);
   assert.match(await page.locator('#datamsg').textContent(), /^Read 33 sites from a MIDAS file\. Skipped 1 line .*no uncertainty/);
-  assert.equal(await page.evaluate(() => window.__app.dataset.frame), 'itrf14');
-  await page.locator('#defaultdata').click();
+  assert.equal(await page.locator('.setrow[data-key="upload2"] .sframe').inputValue(), 'itrf14');
+  await page.screenshot({ path: join(out, 'desktop-uploads.png') });
+  // remove both uploads
+  await page.locator('.setrow[data-key="upload2"] .sdel').click();
+  await page.locator('.setrow[data-key="upload1"] .sdel').click();
   await page.waitForFunction(() => window.__app.draw.data.n === 918);
 
-  // global data (bundled NGL MIDAS copy) and the GSRM plate frames
-  await page.locator('#globaldata').click();
+  // global data (bundled NGL MIDAS copy) and China, shown with the default data
+  await page.locator('.setrow[data-key="global"] .son').check();
   await page.waitForFunction(() => window.__app.draw.data.n > 20000);
-  assert.match(await page.locator('#datanote').textContent(), /^NGL MIDAS, IGS20 \(global\): [\d,]+ sites/);
+  assert.match(await page.locator('#datanote').textContent(), /^[\d,]+ sites in 2 datasets/);
   assert.match(await page.locator('#datamsg').textContent(), /^NGL MIDAS velocities of \d{4}-\d\d-\d\d/);
-  assert.equal(await page.locator('#dataframe').inputValue(), 'itrf14');
+  assert.match(await page.locator('.setrow[data-key="global"] .ssub').textContent(), /^[\d,]+ sites · IGS20$/);
+  // the big plates get buttons while the global data is shown
+  assert.equal(await page.locator('#frameseg button.plate').count(), 6);
   assert.equal(await page.locator('#plateselect option').count(), 51);
-  await page.selectOption('#plateselect', 'gsrm-AU');
+  await page.getByRole('button', { name: 'Australia' }).click();
   assert.match(await page.locator('#framenote').textContent(), /Australia fixed \(GSRM v2\.1, Kreemer et al\. \(2014\)\)/);
   [e, n] = await vel(page, 'TIDB');
   assert.ok(Math.hypot(e, n) < 1.5, `TIDB on Australia ${e},${n}`);
@@ -262,15 +273,58 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.evaluate(() => window.__app.map.setView([-26, 134], 4, { animate: false }));
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(out, 'desktop-global-australia.png') });
-  // a preset button takes over from the plate list; plates are also data frames
+  // a plate from the list, then a preset button takes over from it
+  await page.selectOption('#plateselect', 'gsrm-SU');
+  assert.match(await page.locator('#framenote').textContent(), /Sunda fixed \(GSRM/);
   await page.getByRole('button', { name: 'ITRF2014' }).click();
   assert.equal(await page.locator('#plateselect').inputValue(), '');
-  assert.equal(await page.locator('#dataframe option[value="gsrm-EU"]').count(), 1);
-  // the choice of dataset is remembered
+  // China: in the same frame as the global data where they share a station
+  await page.locator('.setrow[data-key="china"] .son').check();
+  await page.waitForFunction(() => window.__app.sets.find((s) => s.key === 'china').raw && window.__app.draw.data.ranges.length === 3);
+  const tie = await page.evaluate(() => {
+    const d = window.__app.draw.data, v = window.__app.draw.vel;
+    const at = (tag, name) => { for (let i = 0; i < d.n; i++) if (d.tag[i] === tag && d.site[i] === name) return i; return -1; };
+    return ['LHAS', 'BJFS', 'WUHN', 'KUNM', 'URUM'].map((s) => {
+      const a = at('global', s), b = at('china', s);
+      return a < 0 || b < 0 ? [s, null] : [s, Math.hypot(v.ve[a] - v.ve[b], v.vn[a] - v.vn[b])];
+    });
+  });
+  const shared = tie.filter(([, x]) => x != null);
+  assert.ok(shared.length >= 3, `shared stations: ${JSON.stringify(tie)}`);
+  // the tie fits 141 stations with an RMS of 0.7 mm/yr; single stations differ by up to ~2 (BJFS)
+  for (const [s, x] of shared) assert.ok(x < 3, `${s}: global and China differ by ${x} mm/yr`);
+  const sorted = shared.map(([, x]) => x).sort((a, b) => a - b);
+  assert.ok(sorted[sorted.length >> 1] < 1, `median difference ${JSON.stringify(tie)}`);
+  // the popup of a shared station lists both, each with its colour
+  const lh = await page.evaluate(() => {
+    const g = window.__app, d = g.draw.data;
+    let i = 0; while (!(d.site[i] === 'LHAS' && d.tag[i] === 'china')) i++;
+    g.map.setView([d.lat[i], d.lon[i]], 8, { animate: false });
+    const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
+    return [p.x, p.y];
+  });
+  await page.waitForTimeout(400);
+  await page.mouse.click(lh[0], lh[1]);
+  await page.locator('.pop').waitFor();
+  assert.equal(await page.locator('.pop .entry').count(), 2);
+  assert.match(await page.locator('.pop .entries').textContent(), /Global \(NGL MIDAS\).*China: Wang & Shen \(2020\)|China: Wang & Shen \(2020\).*Global \(NGL MIDAS\)/s);
+  await page.waitForTimeout(1200); // tiles and the popup's fade-in
+  await page.screenshot({ path: join(out, 'desktop-popup-shared.png') });
+  // colours: change China's, the layer and the legend follow
+  await page.locator('.setrow[data-key="china"] .scolor').evaluate((el) => { el.value = '#00aa88'; el.dispatchEvent(new Event('input')); });
+  assert.equal(await page.evaluate(() => window.__app.draw.data.ranges.find((r) => r.set.key === 'china').color), '#00aa88');
+  assert.equal(await page.locator('.legend .lsets div').count(), 3);
+  await page.evaluate(() => window.__app.map.setView([33, 100], 4.5, { animate: false }));
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(out, 'desktop-three-datasets.png') });
+  // the datasets shown and their colours are remembered
   await page.reload();
-  await page.waitForFunction(() => window.__app?.draw.data?.n > 20000);
-  await page.locator('#defaultdata').click();
+  await page.waitForFunction(() => window.__app?.draw.data?.ranges?.length === 3);
+  assert.equal(await page.locator('.setrow[data-key="china"] .scolor').inputValue(), '#00aa88');
+  await page.locator('.setrow[data-key="global"] .son').uncheck();
+  await page.locator('.setrow[data-key="china"] .son').uncheck();
   await page.waitForFunction(() => window.__app.draw.data.n === 918);
+  assert.equal(await page.locator('#frameseg button.plate').count(), 0);
   await ctx.close();
 }
 
@@ -315,15 +369,32 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.locator('#editdone').click();
   assert.ok(!(await page.locator('#panel.collapsed').count()), 'panel back after done');
   assert.match(await page.locator('#fitnote').textContent(), /^Best fit to 3 sites/);
-  // global data on the phone, Eurasia fixed
-  await page.locator('#globaldata').click();
+  // global data on the phone, Eurasia fixed with its own button
+  await page.locator('.setrow[data-key="global"] .son').check();
   await page.waitForFunction(() => window.__app.draw.data.n > 20000);
-  await page.selectOption('#plateselect', 'gsrm-EU');
+  await page.getByRole('button', { name: 'Eurasia' }).click();
   const [ze, zn] = await vel(page, 'WTZR');
   assert.ok(Math.hypot(ze, zn) < 1.5, `WTZR on Eurasia ${ze},${zn}`);
   await page.evaluate(() => window.__app.map.setView([38, 22], 5, { animate: false }));
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(out, 'phone-global-eurasia.png') });
+  // a station in two datasets: the popup fits between the legend and the sheet
+  await page.locator('.setrow[data-key="china"] .son').check();
+  await page.waitForFunction(() => window.__app.draw.data.ranges.length === 3);
+  const lp = await page.evaluate(() => {
+    const g = window.__app, d = g.draw.data;
+    let i = 0; while (!(d.site[i] === 'LHAS' && d.tag[i] === 'china')) i++;
+    g.map.setView([d.lat[i], d.lon[i]], 8, { animate: false });
+    const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
+    return [p.x, p.y];
+  });
+  await page.waitForTimeout(500);
+  await page.touchscreen.tap(lp[0], lp[1]);
+  await page.locator('.pop').waitFor();
+  await page.waitForTimeout(500);
+  const pb = await page.evaluate(() => ['.leaflet-popup-content-wrapper', '#panel', '.legend'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+  assert.ok(!overlap(pb[0], pb[1]) && !overlap(pb[0], pb[2]), `popup overlaps the sheet or legend: ${JSON.stringify(pb)}`);
+  await page.screenshot({ path: join(out, 'phone-popup-shared.png') });
   await page.locator('#aboutlink').click();
   await page.screenshot({ path: join(out, 'phone-about.png') });
   await ctx.close();

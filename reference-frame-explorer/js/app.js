@@ -7,20 +7,23 @@ import { parseVelocities, toCSV, siteKey } from './data.js';
 import { hillshadeLayer } from './hillshade.js';
 import { CanvasOverlay, basemapDrawer, velocityDrawer, hitTest, pointInPolygon, CONFIDENCE } from './layers.js';
 
-const DATASETS = {
-  default: {
-    url: 'data/default-velocities.csv',
-    name: 'Panda & Lindsey (2024) + Lindsey et al. (2023)',
-    frame: 'india',
-  },
+// Bundled datasets, in the order the Data list shows them. Each can be shown
+// or hidden; several are shown at once, each in its own colour.
+const BUNDLED = [
+  { key: 'default', label: 'India, Himalaya, Myanmar', name: 'Panda & Lindsey (2024) + Lindsey et al. (2023)',
+    url: 'data/default-velocities.csv', frame: 'india', color: '#14161c', frameText: 'India fixed' },
+  { key: 'china', label: 'China', name: 'Wang & Shen (2020)',
+    url: 'data/china-wang-shen-2020.csv', frame: 'ws2020', color: '#c2410c', frameText: 'Eurasia fixed' },
   // NGL sends no CORS header, so the browser cannot read geodesy.unr.edu
   // directly: this is a copy made by tools/update-midas.py (IGS20, used as ITRF2014)
-  global: {
-    url: 'data/midas-igs20.csv',
-    name: 'NGL MIDAS, IGS20 (global)',
-    frame: 'itrf14',
-  },
-};
+  { key: 'global', label: 'Global (NGL MIDAS)', name: 'NGL MIDAS, IGS20',
+    url: 'data/midas-igs20.csv', frame: 'itrf14', color: '#1d4ed8', frameText: 'IGS20' },
+];
+const UPLOAD_COLORS = ['#7c3aed', '#047857', '#be185d', '#a16207'];
+// plate frames that get their own button while the global data is shown
+const QUICK_PLATES = [['gsrm-EU', 'Eurasia'], ['gsrm-NA', 'N. America'], ['gsrm-PA', 'Pacific'],
+  ['gsrm-SA', 'S. America'], ['gsrm-AU', 'Australia'], ['gsrm-AF', 'Africa']];
+const ZERO = [0, 0, 0];      // the combined data are held in ITRF2014
 const STORE = 'reference-frame-explorer/settings/v1';
 const OLD_STORE = 'gnss-velocities/settings/v1'; // the app's name until v0.6
 const PHONE = window.matchMedia('(max-width: 640px)').matches;
@@ -30,7 +33,7 @@ const $ = (id) => document.getElementById(id);
 
 const settings = Object.assign({
   frame: 'india',            // preset or plate id, or 'custom'
-  data: 'default',           // which bundled dataset: 'default' or 'global'
+  sets: {},                  // bundled datasets: {key: {on, color}}
   pole: { lat: 50.82, lon: 9.28, rate: 0.538 },
   fixSite: null,             // siteKey (name@lon,lat) of the site the frame holds at rest
   fitWeighted: true,         // weight the box fit by the sites' uncertainties
@@ -45,7 +48,11 @@ const settings = Object.assign({
   view: null,                // {lat, lon, zoom}
 }, load());
 if (!preset(settings.frame) && settings.frame !== 'custom') settings.frame = 'india';
-if (!DATASETS[settings.data]) settings.data = 'default';
+if (settings.data) {         // v0.5 showed one bundled dataset: 'default' or 'global'
+  if (settings.data === 'global') settings.sets = { default: { on: false }, global: { on: true } };
+  delete settings.data;
+}
+for (const b of BUNDLED) settings.sets[b.key] = { on: b.key === 'default', color: b.color, ...settings.sets[b.key] };
 delete settings.trans;       // v0.2 had a translation; it is not a frame change
 
 const draw = {               // what the velocity layer reads
@@ -53,7 +60,9 @@ const draw = {               // what the velocity layer reads
   maxSigma: Infinity, siteNames: settings.siteNames, selected: null, fixSite: null, fitSet: null,
 };
 let fit = null;              // the sites chosen for a fit: {idx, res, held}, until the frame changes
-let dataset = { name: '', frame: DATASETS[settings.data].frame, key: settings.data };
+// the datasets: bundled ones, then uploads. raw: the parsed table (in its own frame), once loaded.
+const sets = BUNDLED.map((b) => ({ ...b, ...settings.sets[b.key], raw: null, loading: false, bundled: true }));
+let uploads = 0;
 let factors = null;
 
 function load() {
@@ -91,7 +100,7 @@ hillshadeLayer().addTo(map);
 const Legend = L.Control.extend({
   onAdd() {
     const div = L.DomUtil.create('div', 'legend glass');
-    div.innerHTML = '<div class="lval"></div><canvas></canvas><div class="lell"></div><div class="lframe"></div>';
+    div.innerHTML = '<div class="lval"></div><canvas></canvas><div class="lell"></div><div class="lsets"></div><div class="lframe"></div>';
     return div;
   },
 });
@@ -120,9 +129,8 @@ map.on('moveend', () => {
   save();
 });
 
-/** Fit the map to the data, leaving room for the panel. */
-function fitData() {
-  const d = draw.data;
+/** Fit the map to a dataset (default: everything shown), leaving room for the panel. */
+function fitData(d = draw.data) {
   if (!d || !d.n) return;
   let s = 90, n = -90, w = Infinity, e = -Infinity;
   for (let i = 0; i < d.n; i++) {
@@ -138,11 +146,6 @@ function fitData() {
 
 // ------------------------------------------------------------------ frames
 
-function frameVector(id) {
-  const p = id === 'custom' ? settings.pole : preset(id);
-  return poleToVector(p.lat, p.lon, p.rate);
-}
-
 const poleVector = () => poleToVector(settings.pole.lat, settings.pole.lon, settings.pole.rate);
 const rateSign = () => (settings.pole.rate < 0 ? -1 : 1);
 const setPoleVector = (w, sign = rateSign()) => { settings.pole = vectorToPole(w, sign); };
@@ -153,7 +156,7 @@ function fixLine() {
   if (!d || settings.fixSite == null) return null;
   const i = findSite(d, settings.fixSite);
   if (i < 0) return null;
-  return { i, line: fixedLine(d.lon[i], d.lat[i], d.ve[i], d.vn[i], frameVector(dataset.frame)) };
+  return { i, line: fixedLine(d.lon[i], d.lat[i], d.ve[i], d.vn[i], ZERO) };
 }
 
 /** Recompute the velocities in the chosen frame and redraw. */
@@ -170,7 +173,7 @@ function update() {
         draw.fixSite = f.i;
       }
     }
-    transform(d, factors, frameVector(dataset.frame), poleVector(), draw.vel);
+    transform(d, factors, ZERO, poleVector(), draw.vel);
   }
   draw.scale = settings.scale;
   draw.ellipses = settings.ellipses;
@@ -262,15 +265,14 @@ function applyFit() {
   if (!res) { update(); note('These sites do not determine a rotation.', true); refreshEditHint(); return; }
   if (fit.held) { settings.fixSite = null; fit.held = false; }
   settings.frame = 'custom';
-  const wF = frameVector(dataset.frame).map((x, k) => x + res.w[k]);
-  setPoleVector(wF, 1);
+  setPoleVector(res.w, 1);
   fit.res = res;
   update();
   // Weighted: formal uncertainties, scaled by sqrt(chi2/dof) when the misfit
   // is larger than the data uncertainties explain (chi2/dof > 1).
   const chi2nu = res.dof > 0 ? res.chi2 / res.dof : NaN;
   const scaled = settings.fitWeighted && chi2nu > 1;
-  const [sl, so, sr] = poleSigmas(wF, scaled ? res.cov.map((x) => x * chi2nu) : res.cov);
+  const [sl, so, sr] = poleSigmas(res.w, scaled ? res.cov.map((x) => x * chi2nu) : res.cov);
   const p = settings.pole;
   const pm = (x, sx, n) => `${x.toFixed(n)}${Number.isFinite(sx) ? ` ± ${sx.toFixed(n)}` : ''}`;
   note(`Best fit to ${res.n} sites${settings.fitWeighted ? ' (weighted)' : ''}: ` +
@@ -417,9 +419,11 @@ function drawEvents() {
 function findSite(d, key) {
   if (!key.includes('@')) return d.site.indexOf(key);
   for (let i = 0; i < d.n; i++) if (siteKey(d, i) === key) return i;
+  // a key without its dataset (saved by v0.5 and earlier): the first site that matches
+  if (!/^[^@]*:/.test(key)) for (let i = 0; i < d.n; i++) if (siteKey(d, i).replace(/^[^:@]*:/, '') === key) return i;
   return -1;
 }
-const fixName = () => (settings.fixSite || '').split('@')[0];
+const fixName = () => (settings.fixSite || '').split('@')[0].replace(/^[^:]*:/, '');
 
 function frameLabel() {
   const fmt = (x, d) => (+x).toFixed(d);
@@ -483,17 +487,93 @@ function sliderRow(parent, o) {
   return refresh;
 }
 
-const refreshers = [];
-function buildControls() {
-  // frame buttons
+/** The frame buttons: presets, the big plates while the global data is shown, Custom. */
+let frameButtonIds = '';
+function buildFrameButtons() {
+  const global = sets.some((s) => s.key === 'global' && s.on);
+  const list = [...PRESETS.map((p) => [p.id, p.name]), ...(global ? QUICK_PLATES : []), ['custom', 'Custom']];
+  const ids = list.map((x) => x[0]).join();
+  if (ids === frameButtonIds) return;
+  frameButtonIds = ids;
   const seg = $('frameseg');
-  for (const p of [...PRESETS, { id: 'custom', name: 'Custom' }]) {
+  seg.textContent = '';
+  for (const [id, name] of list) {
     const b = document.createElement('button');
-    b.textContent = p.name;
-    b.dataset.id = p.id;
-    b.addEventListener('click', () => selectFrame(p.id));
+    b.textContent = name;
+    b.dataset.id = id;
+    if (id.startsWith('gsrm-')) b.className = 'plate';
+    b.addEventListener('click', () => selectFrame(id));
     seg.appendChild(b);
   }
+}
+
+/** The data frames an uploaded file can be in: presets and plates. */
+function frameOptions(select) {
+  for (const p of PRESETS) select.add(new Option(p.id === 'itrf14' ? 'ITRF2014 (or IGS14, IGS20)' : `${p.name} fixed (${p.cite})`, p.id));
+  const og = document.createElement('optgroup');
+  og.label = 'Plate fixed (GSRM v2.1)';
+  for (const p of PLATES) og.appendChild(new Option(`${p.name} fixed (${p.code})`, p.id));
+  select.appendChild(og);
+}
+
+/** One row per dataset: show/hide, colour, name and size, frame (uploads), remove (uploads). */
+function buildSetList() {
+  const list = $('setlist');
+  list.textContent = '';
+  for (const s of sets) {
+    const row = document.createElement('div');
+    row.className = 'setrow';
+    row.dataset.key = s.key;
+    row.innerHTML = `<label class="chk"><input type="checkbox" class="son"> <span class="sname"></span></label>
+      <input type="color" class="scolor" aria-label="Colour">
+      ${s.bundled ? '' : '<button class="btn small sdel" aria-label="Remove">✕</button>'}
+      <div class="ssub"></div>
+      ${s.bundled ? '' : '<select class="sframe" aria-label="Frame of the file"></select>'}`;
+    row.querySelector('.sname').textContent = s.label;
+    const on = row.querySelector('.son'), col = row.querySelector('.scolor');
+    on.checked = s.on;
+    col.value = s.color;
+    on.addEventListener('change', () => showSet(s, on.checked));
+    col.addEventListener('input', () => {
+      s.color = col.value;
+      if (s.bundled) { settings.sets[s.key].color = s.color; save(); }
+      velLayer.redraw(); refreshLegend(); refreshPopup();
+    });
+    if (!s.bundled) {
+      const fr = row.querySelector('.sframe');
+      frameOptions(fr);
+      fr.value = s.frame;
+      fr.addEventListener('change', () => { s.frame = fr.value; rebuild(); });
+      row.querySelector('.sdel').addEventListener('click', () => {
+        sets.splice(sets.indexOf(s), 1);
+        buildSetList();
+        rebuild();
+      });
+    }
+    list.appendChild(row);
+  }
+  refreshSetList();
+}
+
+function refreshSetList() {
+  for (const row of $('setlist').children) {
+    const s = sets.find((x) => x.key === row.dataset.key);
+    if (!s) continue;
+    row.classList.toggle('off', !s.on);
+    row.querySelector('.ssub').textContent = s.loading ? 'Loading…'
+      : s.raw ? `${s.raw.n.toLocaleString('en')} sites · ${s.frameText || frameName(s.frame)}`
+        : s.error ? `Could not load (${s.error})` : (s.bundled ? `${s.name}` : '');
+  }
+}
+
+const frameName = (id) => {
+  const p = preset(id);
+  return !p ? id : p.id === 'itrf14' ? 'ITRF2014' : `${p.name} fixed`;
+};
+
+const refreshers = [];
+function buildControls() {
+  buildFrameButtons();
   const ps = $('plateselect');
   ps.add(new Option('Other plate (GSRM v2.1)…', ''));
   for (const p of PLATES) ps.add(new Option(`${p.name} (${p.code})`, p.id));
@@ -538,17 +618,9 @@ function buildControls() {
   bind('labels', 'labels'); bind('borders', 'borders'); bind('plates', 'plates');
 
   // data
-  const df = $('dataframe');
-  for (const p of PRESETS) df.add(new Option(p.id === 'itrf14' ? 'ITRF2014 (or IGS20)' : `${p.name} fixed (${p.cite})`, p.id));
-  const og = document.createElement('optgroup');
-  og.label = 'Plate fixed (GSRM v2.1)';
-  for (const p of PLATES) og.appendChild(new Option(`${p.name} fixed (${p.code})`, p.id));
-  df.appendChild(og);
-  df.addEventListener('change', () => { dataset.frame = df.value; if (fit) refit(); else update(); });
+  buildSetList();
   $('upload').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', onFile);
-  $('defaultdata').addEventListener('click', () => loadDataset('default', true));
-  $('globaldata').addEventListener('click', () => loadDataset('global', false));
   $('download').addEventListener('click', download);
 
   // panel
@@ -573,8 +645,9 @@ function buildControls() {
 }
 
 function refreshControls() {
+  buildFrameButtons();
   for (const b of $('frameseg').children) b.classList.toggle('active', b.dataset.id === settings.frame);
-  const plate = PLATES.some((p) => p.id === settings.frame);
+  const plate = PLATES.some((p) => p.id === settings.frame) && !QUICK_PLATES.some(([id]) => id === settings.frame && frameButtonIds.includes(id));
   $('plateselect').value = plate ? settings.frame : '';
   $('plateselect').classList.toggle('active', plate);
   for (const r of refreshers) r();
@@ -584,7 +657,6 @@ function refreshControls() {
   $('labels').checked = settings.labels;
   $('borders').checked = settings.borders;
   $('plates').checked = settings.plates;
-  $('dataframe').value = dataset.frame;
   $('framenote').textContent = 'Shown relative to: ' + frameLabel();
   $('fixtext').textContent = settings.fixSite != null
     ? `Holding ${fixName()} fixed: moving one slider moves the other two.`
@@ -593,10 +665,10 @@ function refreshControls() {
   $('fitweighted').checked = settings.fitWeighted;
   const d = draw.data;
   const shown = d && draw.visible ? draw.visible.reduce((a, b) => a + b, 0) : 0;
-  $('datanote').textContent = d
-    ? `${dataset.name}: ${d.n.toLocaleString('en')} sites${shown < d.n ? `, ${shown.toLocaleString('en')} in view` : ''}.` : 'Loading…';
-  $('defaultdata').classList.toggle('active', dataset.key === 'default');
-  $('globaldata').classList.toggle('active', dataset.key === 'global');
+  const nsets = d && d.ranges ? d.ranges.length : 0;
+  $('datanote').textContent = !d ? 'Loading…' : !d.n ? 'No data shown: tick a dataset below or upload one.'
+    : `${d.n.toLocaleString('en')} sites${nsets > 1 ? ` in ${nsets} datasets` : ''}${shown < d.n ? `, ${shown.toLocaleString('en')} in view` : ''}.`;
+  refreshSetList();
 }
 
 // ------------------------------------------------------------------ legend
@@ -628,6 +700,17 @@ function refreshLegend() {
   div.querySelector('.lell').textContent = settings.ellipses
     ? `Ellipses: ${settings.conf === '1' ? '1σ' : '95% confidence'}` : '';
   div.querySelector('.lframe').textContent = frameLabel();
+  const ls = div.querySelector('.lsets'), shownSets = draw.data && draw.data.ranges ? draw.data.ranges.map((r) => r.set) : [];
+  ls.textContent = '';
+  if (shownSets.length > 1) {
+    for (const s of shownSets) {
+      const row = document.createElement('div');
+      row.innerHTML = '<span class="sw"></span> <span class="t"></span>';
+      row.firstChild.style.background = s.color;
+      row.lastChild.textContent = s.label;
+      ls.appendChild(row);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ popups
@@ -639,33 +722,75 @@ map.on('click', (e) => {
   draw.selected = i;
   velLayer.redraw();
   if (i == null) { if (popup) map.closePopup(popup); return; }
-  popup = L.popup({ autoPanPaddingTopLeft: [10, 60], autoPanPaddingBottomRight: [10, PHONE ? 20 : 10], maxWidth: 260 })
+  // keep the popup clear of the legend and scale (top left on phones; taller with several datasets)
+  const lg = map.getContainer().querySelector('.leaflet-top.leaflet-left').getBoundingClientRect();
+  const top = map.getContainer().getBoundingClientRect().top;
+  const padTop = PHONE ? Math.max(60, lg.bottom - top + 10) : 60;
+  // and above the bottom sheet on phones
+  const sheet = $('panel').getBoundingClientRect(), mapBottom = map.getContainer().getBoundingClientRect().bottom;
+  const padBottom = PHONE ? Math.max(20, mapBottom - sheet.top + 10) : 10;
+  popup = L.popup({ autoPanPaddingTopLeft: [10, padTop], autoPanPaddingBottomRight: [10, padBottom], maxWidth: 260 })
     .setLatLng([draw.data.lat[i], draw.data.lon[i]])
     .setContent(popupContent(i))
     .openOn(map);
   popup.on('remove', () => { if (draw.selected === i) { draw.selected = null; velLayer.redraw(); } });
 });
 
+/**
+ * Indices of the sites that are the same station as site i: the same name
+ * (letters and digits, any case) within 2 km, in any dataset, i first.
+ */
+function sameStation(i) {
+  const d = draw.data, k = d.norm[i], out = [i];
+  const cl = Math.cos(d.lat[i] * Math.PI / 180);
+  for (let j = 0; j < d.n; j++) {
+    if (j === i || d.norm[j] !== k) continue;
+    const km = 111.2 * Math.hypot((d.lon[j] - d.lon[i]) * cl, d.lat[j] - d.lat[i]);
+    if (km < 2) out.push(j);
+  }
+  return out;
+}
+
 function popupContent(i) {
   const d = draw.data, v = draw.vel;
   const f = (x, n = 2) => (x < 0 ? '−' : '') + Math.abs(x).toFixed(n);
-  const speed = Math.hypot(v.ve[i], v.vn[i]);
-  const az = (Math.atan2(v.ve[i], v.vn[i]) * 180 / Math.PI + 360) % 360;
   const fixed = settings.fixSite === siteKey(d, i) && !(fit && fit.held);
   const inFit = !!(fit && fit.idx.includes(i));
   const el = document.createElement('div');
   el.className = 'pop';
   el.innerHTML = `<b class="site"></b> <span class="coords">${d.lon[i].toFixed(3)}°E, ${d.lat[i].toFixed(3)}°N</span>
-    <table>
-      <tr><td>East</td><td class="n">${f(v.ve[i])}</td><td>± ${d.se[i].toFixed(2)}</td></tr>
-      <tr><td>North</td><td class="n">${f(v.vn[i])}</td><td>± ${d.sn[i].toFixed(2)}</td></tr>
-      <tr><td>Speed</td><td class="n">${speed.toFixed(2)}</td><td>mm/yr, toward ${az.toFixed(0)}°</td></tr>
-    </table>
-    <div class="src"></div>
-    <button class="hold ${fixed ? 'off' : ''}">${fixed ? 'Release this site' : 'Hold this site fixed'}</button>
-    <button class="fitbtn off">${inFit ? 'Remove from fit' : 'Add to fit'}</button>`;
+    <div class="entries"></div>
+    <div class="pbtns"><button class="hold ${fixed ? 'off' : ''}">${fixed ? 'Release this site' : 'Hold this site fixed'}</button>
+    <button class="fitbtn off">${inFit ? 'Remove from fit' : 'Add to fit'}</button></div>`;
   el.querySelector('.site').textContent = d.site[i];
-  el.querySelector('.src').textContent = d.source[i] ? `Source: ${d.source[i]}` : '';
+  const box = el.querySelector('.entries');
+  const twins = sameStation(i);
+  for (const j of twins) {
+    const set = d.ranges.find((r) => j >= r.start && j < r.end).set;
+    const speed = Math.hypot(v.ve[j], v.vn[j]);
+    const az = (Math.atan2(v.ve[j], v.vn[j]) * 180 / Math.PI + 360) % 360;
+    const entry = document.createElement('div');
+    entry.className = 'entry';
+    // one velocity: a row each for east, north, speed; several: two lines each, to fit a phone
+    entry.innerHTML = `<div class="src"><span class="sw"></span> <span class="t"></span></div>` + (twins.length === 1
+      ? `<table>
+        <tr><td>East</td><td class="n">${f(v.ve[j])}</td><td>± ${d.se[j].toFixed(2)}</td></tr>
+        <tr><td>North</td><td class="n">${f(v.vn[j])}</td><td>± ${d.sn[j].toFixed(2)}</td></tr>
+        <tr><td>Speed</td><td class="n">${speed.toFixed(2)}</td><td>mm/yr, toward ${az.toFixed(0)}°</td></tr>
+      </table>`
+      : `<table>
+        <tr><td>E</td><td class="n">${f(v.ve[j])}</td><td>± ${d.se[j].toFixed(2)}</td>
+          <td>N</td><td class="n">${f(v.vn[j])}</td><td>± ${d.sn[j].toFixed(2)}</td></tr>
+        <tr><td colspan="6">${speed.toFixed(2)} mm/yr toward ${az.toFixed(0)}°</td></tr>
+      </table>`);
+    entry.querySelector('.sw').style.background = set.color;
+    // the dataset, and the paper or time span when the dataset has more than one source
+    const src = d.source[j];
+    entry.querySelector('.t').textContent = src && src !== set.name ? `${set.label}: ${src}` : `${set.label}: ${set.name}`;
+    if (j !== i && d.site[j] !== d.site[i]) entry.querySelector('.t').textContent += ` (as ${d.site[j]})`;
+    box.appendChild(entry);
+  }
+  if (twins.length > 1) el.classList.add('multi');
   // stopPropagation: these handlers replace the popup's content, and Leaflet
   // would then not see that the click came from the popup and pass it to the map
   el.querySelector('.hold').addEventListener('click', (e) => {
@@ -683,39 +808,76 @@ function refreshPopup() {
 
 // ------------------------------------------------------------------ data
 
-function setData(d, name, frame, key) {
+/**
+ * Combine the datasets that are shown into draw.data, every velocity moved
+ * to ITRF2014 (v + w_D x r, w_D the dataset's frame), so frame changes, fits
+ * and fixed sites work on all of them at once. Drawn in this order: global
+ * first, regional sets and uploads on top.
+ */
+function rebuild() {
+  const rank = (s) => ({ global: 0, china: 1, default: 2 })[s.key] ?? 3;
+  const shown = sets.filter((s) => s.on && s.raw && s.raw.n).sort((a, b) => rank(a) - rank(b));
+  const n = shown.reduce((a, s) => a + s.raw.n, 0);
+  const d = {
+    site: new Array(n), source: new Array(n), tag: new Array(n), norm: new Array(n),
+    lon: new Float64Array(n), lat: new Float64Array(n), ve: new Float64Array(n), vn: new Float64Array(n),
+    se: new Float64Array(n), sn: new Float64Array(n), rho: new Float64Array(n),
+    hasSource: true, hasRho: shown.some((s) => s.raw.hasRho), n, ranges: [],
+  };
+  let k = 0;
+  for (const s of shown) {
+    const r = s.raw, start = k;
+    if (!s.factors) s.factors = siteFactors(r.lon, r.lat);
+    const p = preset(s.frame);
+    const it = transform(r, s.factors, poleToVector(p.lat, p.lon, p.rate), ZERO,
+      { ve: new Float64Array(r.n), vn: new Float64Array(r.n) });
+    for (let i = 0; i < r.n; i++, k++) {
+      d.site[k] = r.site[i]; d.source[k] = r.source[i] || s.name; d.tag[k] = s.key;
+      d.norm[k] = r.site[i].toUpperCase().replace(/[^A-Z0-9]/g, '');
+      d.lon[k] = r.lon[i]; d.lat[k] = r.lat[i]; d.ve[k] = it.ve[i]; d.vn[k] = it.vn[i];
+      d.se[k] = r.se[i]; d.sn[k] = r.sn[i]; d.rho[k] = r.rho[i];
+    }
+    d.ranges.push({ set: s, start, end: k, get color() { return s.color; } });
+  }
   draw.data = d;
-  draw.vel = { ve: new Float64Array(d.n), vn: new Float64Array(d.n) };
+  draw.vel = { ve: new Float64Array(n), vn: new Float64Array(n) };
   draw.selected = null;
   clearFit();
   if (popup) map.closePopup(popup);
   factors = siteFactors(d.lon, d.lat);
-  dataset = { name, frame, key };
   update();
 }
 
-/** Load a bundled dataset ('default' or 'global'); `fit` zooms the map to it. */
-async function loadDataset(key, fit) {
-  const msg = $('datamsg'), ds = DATASETS[key];
-  msg.textContent = key === 'global' ? 'Loading the global velocities (0.6 MB)…' : '';
-  msg.className = 'msg';
+/** Show or hide a dataset, loading a bundled one the first time. */
+async function showSet(s, on) {
+  s.on = on;
+  if (s.bundled) { settings.sets[s.key].on = on; save(); }
+  if (on && !s.raw && s.bundled) await loadSet(s);
+  rebuild();
+}
+
+async function loadSet(s, fitAfter = false) {
+  const msg = $('datamsg');
+  s.loading = true; s.error = null;
+  refreshSetList();
   try {
-    const r = await fetch(ds.url);
+    const r = await fetch(s.url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const text = await r.text();
-    const d = parseVelocities(text);
-    setData(d, ds.name, ds.frame, key);
-    settings.data = key;
-    save();
-    const dated = (text.match(/file dated (\d{4}-\d\d-\d\d)/) || [])[1];
-    msg.textContent = key === 'global'
-      ? `NGL MIDAS velocities of ${dated || 'the bundled date'}; IGS20, used as ITRF2014. Zoom in to see arrows clearly.`
-      : '';
-    if (fit) fitData();
+    s.raw = parseVelocities(text);
+    if (s.key === 'global') {
+      const dated = (text.match(/file dated (\d{4}-\d\d-\d\d)/) || [])[1];
+      msg.textContent = `NGL MIDAS velocities of ${dated || 'the bundled date'}; IGS20, used as ITRF2014. Zoom in to see arrows clearly.`;
+      msg.className = 'msg';
+    }
   } catch (err) {
-    msg.textContent = `Could not load the ${key === 'global' ? 'global' : 'default'} data (${err.message}).`;
+    s.error = err.message;
+    msg.textContent = `Could not load ${s.label} (${err.message}).`;
     msg.className = 'msg err';
   }
+  s.loading = false;
+  refreshSetList();
+  if (fitAfter && s.raw) fitData(s.raw);
 }
 
 async function onFile(e) {
@@ -727,12 +889,16 @@ async function onFile(e) {
     const d = parseVelocities(await file.text());
     if (!d.n) throw new Error('no rows with the columns site, lon, lat, ve, vn, se, sn');
     // uploaded solutions are most often in ITRF; the user can change it
-    setData(d, file.name, 'itrf14', 'upload');
-    if (d.format !== 'midas') fitData();
+    const s = { key: `upload${++uploads}`, label: file.name, name: file.name, frame: 'itrf14',
+      color: UPLOAD_COLORS[(uploads - 1) % UPLOAD_COLORS.length], on: true, raw: d, bundled: false };
+    sets.push(s);
+    buildSetList();
+    rebuild();
+    if (d.format !== 'midas') fitData(d);
     const bad = d.bad.length ? ` Skipped ${d.bad.length} line${d.bad.length > 1 ? 's' : ''} (first: line ${d.bad[0].line}, ${d.bad[0].reason}).` : '';
     msg.textContent = d.format === 'midas'
-      ? `Read ${d.n} sites from a MIDAS file.${bad} Its frame is taken as ITRF2014 (right for IGS14 and IGS20; change “Frame of file” for a plate-fixed MIDAS file).`
-      : `Loaded ${d.n} sites${d.hasRho ? ' with correlations' : ''}.${bad} Set “Frame of file” to the frame the velocities are in.`;
+      ? `Read ${d.n} sites from a MIDAS file.${bad} Its frame is taken as ITRF2014 (right for IGS14 and IGS20; change it below for a plate-fixed MIDAS file).`
+      : `Loaded ${d.n} sites${d.hasRho ? ' with correlations' : ''}.${bad} Set its frame below to the frame the velocities are in.`;
     msg.className = 'msg';
   } catch (err) {
     msg.textContent = `Could not read ${file.name}: ${err.message}.`;
@@ -746,7 +912,9 @@ function download() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const tag = fit ? 'fit' : settings.frame;
-  a.download = `${dataset.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_')}_${tag}${settings.fixSite ? '_fix-' + fixName().replace(/\W+/g, '') : ''}.csv`;
+  const shown = draw.data.ranges.map((r) => r.set);
+  const base = shown.length === 1 ? shown[0].name.replace(/\.[^.]+$/, '') : 'velocities';
+  a.download = `${base.replace(/[^\w-]+/g, '_')}_${tag}${settings.fixSite ? '_fix-' + fixName().replace(/\W+/g, '') : ''}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -757,8 +925,13 @@ function download() {
 
 buildControls();
 update();
-loadDataset(settings.data, !settings.view);
+(async () => {
+  const first = sets.filter((s) => s.on);
+  await Promise.all(first.map((s) => loadSet(s)));
+  rebuild();
+  if (!settings.view) fitData();
+})();
 map.on('moveend', refreshControls);
 
 // test hook (read-only use by test/check.mjs)
-window.__app = { map, settings, draw, update, selectFrame, get dataset() { return dataset; }, get fit() { return fit; }, CONFIDENCE };
+window.__app = { map, settings, draw, update, selectFrame, sets, showSet, get fit() { return fit; }, CONFIDENCE };
