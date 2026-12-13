@@ -45,11 +45,12 @@ translucent panel (bottom sheet on phones), in the style of
      `tag:name@lon,lat`.
    - **China** (`data/china-wang-shen-2020.csv`, from the verbatim
      `wang-shen-2020.raw` by `tools/convert-wang-shen.py`) is relative to
-     stable Eurasia, but which Eurasia pole is not in the copy we have. Its
-     data frame `ws2020` (`DATA_FRAMES` in `frames.js`) is the rotation that
-     best maps it onto the MIDAS velocities at 141 shared stations (RMS 0.73
-     mm/yr; `convert-wang-shen.py --fit`); it is within 0.5 mm/yr of GSRM's
-     Eurasia over China. A unit test checks the tie.
+     stable Eurasia. Its data frame `ws2020` (`DATA_FRAMES` in `frames.js`)
+     is the paper's Eurasia Euler vector relative to ITRF2008, (−0.087,
+     −0.514, 0.741) mas/yr. With it the data agree with MIDAS at 141 shared
+     stations to an RMS of 0.74 mm/yr; the best-fitting rotation
+     (`convert-wang-shen.py --fit`) is within 0.24 mm/yr of it. A unit test
+     checks the vector and the tie.
    - **Same station in several sets** (`sameStation`): the same normalized
      name within 2 km. The popup then lists each set's velocity under its
      colour swatch and label (compact, two lines each, when there are two or

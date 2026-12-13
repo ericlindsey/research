@@ -157,9 +157,12 @@ test('China: Wang & Shen (2020) as in the source file, tied to the global data b
     assert.deepEqual([c.ve[i], c.vn[i], c.se[i], c.sn[i], c.rho[i]], [+f[2], +f[3], +f[6], +f[7], +f[8]], c.site[i]);
   }
   // shared stations (within 0.5 km, MIDAS series of 4+ years with sigma < 1): after the
-  // frame change both datasets agree to about the scatter of the fit (RMS 0.7 mm/yr)
+  // frame change both datasets agree to within their scatter (RMS about 0.75 mm/yr)
   const g = parseVelocities(readFileSync(new URL('../data/midas-igs20.csv', here), 'utf8'));
   const ws = preset('ws2020');
+  // the paper's Euler vector, (-0.087, -0.514, 0.741) mas/yr
+  const mas = Math.PI / 180 / 3600e3;
+  poleToVector(ws.lat, ws.lon, ws.rate).forEach((x, k) => assert.ok(Math.abs(x / mas - [-0.087, -0.514, 0.741][k]) < 2e-4, `ws2020 component ${k}: ${x / mas} mas/yr`));
   const cv = transform(c, siteFactors(c.lon, c.lat), poleToVector(ws.lat, ws.lon, ws.rate), [0, 0, 0],
     { ve: new Float64Array(c.n), vn: new Float64Array(c.n) });
   const longG = [];

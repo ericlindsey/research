@@ -291,7 +291,7 @@ const vel = (page, site) => page.evaluate((s) => {
   });
   const shared = tie.filter(([, x]) => x != null);
   assert.ok(shared.length >= 3, `shared stations: ${JSON.stringify(tie)}`);
-  // the tie fits 141 stations with an RMS of 0.7 mm/yr; single stations differ by up to ~2 (BJFS)
+  // at 141 shared stations the RMS difference is 0.74 mm/yr; single stations differ by up to ~2 (BJFS)
   for (const [s, x] of shared) assert.ok(x < 3, `${s}: global and China differ by ${x} mm/yr`);
   const sorted = shared.map(([, x]) => x).sort((a, b) => a - b);
   assert.ok(sorted[sorted.length >> 1] < 1, `median difference ${JSON.stringify(tie)}`);

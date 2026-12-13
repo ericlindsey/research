@@ -10,12 +10,14 @@ licence), which holds the velocities of Wang, M. & Shen, Z.-K. (2020), JGR Solid
 Earth 125, e2019JB018774, doi:10.1029/2019JB018774, in GAMIT/GLOBK .vel order:
 lon lat ve vn e_adj n_adj se sn rho vu u_adj su site (mm/yr, 1 sigma).
 
-The velocities are as published, relative to stable Eurasia. Which Eurasia pole
-defines that frame is not in the copy, so --fit estimates the rotation that best
-maps them onto the NGL MIDAS IGS20 velocities at the stations both have (within
-0.5 km; MIDAS series of 4 years or more with sigma under 1 mm/yr; refitted
-twice after dropping stations with a residual over 3 RMS), unweighted least squares. js/frames.js holds the
-result as the data frame "ws2020"; test/unit.test.mjs checks the tie.
+The velocities are as published, relative to stable Eurasia: the paper's Euler
+vector of Eurasia relative to ITRF2008 is (-0.087, -0.514, 0.741) mas/yr, which
+js/frames.js holds as the data frame "ws2020". --fit checks it against the NGL
+MIDAS IGS20 velocities at the stations both have (within 0.5 km; MIDAS series of
+4 years or more with sigma under 1 mm/yr): it estimates the rotation that best
+maps one onto the other (unweighted least squares, refitted twice after dropping
+stations with a residual over 3 RMS) and compares it with the paper's vector.
+test/unit.test.mjs checks the tie.
 
 Conversion: the "_GPS" suffix FICORO adds is removed from site names (names it
 marked "_GP1" are kept as they are); the vertical columns are dropped; source is
@@ -29,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data" / "wang-shen-2020.raw"
 OUT = ROOT / "data" / "china-wang-shen-2020.csv"
 MIDAS = ROOT / "data" / "midas-igs20.csv"
+PAPER_POLE = (-0.087, -0.514, 0.741)  # Eurasia relative to ITRF2008, mas/yr (Wang & Shen 2020)
 HEADER = "site,lon,lat,ve_mm_yr,vn_mm_yr,se_mm_yr,sn_mm_yr,rho,source"
 
 
@@ -98,8 +101,15 @@ def fit(rows) -> None:
     lat_p = np.degrees(np.arcsin(w[2] / np.linalg.norm(w)))
     lon_p = np.degrees(np.arctan2(w[1], w[0]))
     rate = np.degrees(np.linalg.norm(w)) * 1e6
-    print(f"{len(names)} shared stations, {use.sum()} used; RMS {rms:.2f} mm/yr")
-    print(f"frame of Wang & Shen (2020) relative to IGS20: {lat_p:.3f} N, {lon_p:.3f} E, {rate:.4f} deg/Myr")
+    mas = np.radians(1 / 3.6e6)
+    paper = np.array(PAPER_POLE) * mas
+    res_p = (b - A @ paper).reshape(-1, 2)[use]
+    diff = np.hypot(*(np.vstack([design(float(r[1]), float(r[2])) for r in rows]) @ (w - paper)).reshape(-1, 2).T)
+    print(f"{len(names)} shared stations, {use.sum()} used")
+    print(f"best-fitting frame relative to IGS20: {lat_p:.3f} N, {lon_p:.3f} E, {rate:.4f} deg/Myr; RMS {rms:.2f} mm/yr")
+    print(f"the paper's Euler vector {PAPER_POLE} mas/yr: RMS {np.sqrt(np.mean(res_p ** 2)):.2f} mm/yr, "
+          f"mean residual E {res_p[:, 0].mean():.2f} N {res_p[:, 1].mean():.2f} mm/yr")
+    print(f"the two frames differ by at most {diff.max():.2f} mm/yr at the Wang & Shen sites")
 
 
 if __name__ == "__main__":

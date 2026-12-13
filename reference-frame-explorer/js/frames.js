@@ -107,14 +107,16 @@ export const PLATES = GSRM.map(([code, name, lat, lon, rate, mark = '']) => ({
 })).sort((a, b) => a.name.localeCompare(b.name));
 
 // Frames that bundled data are given in, but not offered as display frames.
-// "ws2020": the stable-Eurasia frame of Wang & Shen (2020). The copy we have
-// does not say which Eurasia pole defines it, so this is the rotation that
-// best maps their velocities onto the NGL MIDAS IGS20 velocities at 141
-// shared stations (RMS 0.73 mm/yr; tools/convert-wang-shen.py --fit). It is
-// within 0.51 mm/yr of the GSRM v2.1 Eurasia pole at every China site.
+// "ws2020": the stable-Eurasia frame of Wang & Shen (2020): their Euler vector
+// of Eurasia relative to ITRF2008, (-0.087, -0.514, 0.741) mas/yr, estimated
+// from 10 sites in northern Europe and Siberia, as a
+// pole (converted with NumPy; a unit test converts it back). ITRF2008 shares
+// its rotation rate with ITRF2014. Fitting a rotation to the NGL MIDAS IGS20
+// velocities at the stations both have gives nearly the same pole
+// (tools/convert-wang-shen.py --fit).
 export const DATA_FRAMES = [
-  { id: 'ws2020', name: 'Eurasia (Wang & Shen 2020)', lat: 54.948, lon: -100.197, rate: 0.2501,
-    cite: 'Wang & Shen (2020), tied to NGL MIDAS IGS20', doi: '10.1029/2019JB018774' },
+  { id: 'ws2020', name: 'Eurasia (Wang & Shen 2020)', lat: 54.8727, lon: -99.6069, rate: 0.25167,
+    cite: 'Wang & Shen (2020)', doi: '10.1029/2019JB018774' },
 ];
 
 export function preset(id) {

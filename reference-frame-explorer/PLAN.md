@@ -81,12 +81,13 @@ redirects here, and saved settings carry over.
   for China, which MIDAS mostly lacks. Wang & Shen (2020), 3273 sites, is
   the most complete recent field; we took the copy of their table in
   FICORO_GNSS (Castro-Perdomo 2024, MIT licence), in plain text. It is
-  relative to stable Eurasia, and the copy does not say which pole, so the
-  frame tie is fitted to MIDAS at 141 shared stations (RMS 0.73 mm/yr,
-  single stations up to ~2, e.g. BJFS); the result is within 0.5 mm/yr of
-  GSRM Eurasia. **Owner: do you know the Eurasia pole the paper used?** If
-  so, put it in `DATA_FRAMES` instead (the unit test will say whether it
-  agrees with MIDAS as well).
+  relative to stable Eurasia, through their own Euler vector for Eurasia
+  relative to ITRF2008, (−0.087, −0.514, 0.741) mas/yr from 10 sites in
+  northern Europe and Siberia (found by the owner in the paper), which the
+  app uses as is. At 141 stations shared with MIDAS the two agree to an RMS
+  of 0.74 mm/yr (single stations up to ~2, e.g. BJFS; mean offset under
+  0.2 mm/yr). A rotation fitted to MIDAS instead (the first version of
+  v0.6) is within 0.24 mm/yr of it, so the published pole is kept.
 - **Plate buttons with the global data (v0.6)**: Eurasia, N. America,
   Pacific, S. America, Australia, Africa; shown only while the global data
   is on, as asked, so the default India-centred view keeps its short row.
