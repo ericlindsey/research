@@ -1,18 +1,26 @@
-# GNSS velocities: plan
+# Reference frame explorer: plan
 
-## Status (v0.5)
+## Status (v0.6)
 
 Checked in headless Chromium at desktop and iPhone 13 sizes (see CLAUDE.md,
-Verifying). Not yet tried on a real phone.
+Verifying). Not yet tried on a real phone. Renamed from
+"GNSS velocities" (`gnss-velocities/`) in v0.6; the old folder now only
+redirects here, and saved settings carry over.
 
 - Default data: Panda & Lindsey (2024) plus the Myanmar velocities of
   Lindsey et al. (2023), 918 sites, India-fixed; the popup names the source.
 - Frames: India (Panda et al. 2020), ITRF2014, Myanmar (Lindsey et al. 2023),
   Sunda (Kreemer et al. 2014), Custom (pole lat/lon/rate sliders and boxes),
   and any of the 50 GSRM v2.1 plates (Kreemer et al. 2014) from a list.
-- Global data: "Global (NGL)" loads a bundled copy of NGL's MIDAS IGS20
-  velocities (21 887 sites, file of 2026-12-13); a raw MIDAS file can be
-  uploaded too. The choice of dataset is remembered.
+- Datasets, shown together, each in its own colour (changeable): India,
+  Himalaya, Myanmar (the default data); China, Wang & Shen (2020), 3273
+  sites; Global (NGL MIDAS), a bundled copy of NGL's MIDAS IGS20
+  velocities (21 887 sites, file of 2026-12-13); and uploads (a raw MIDAS
+  file too), each with its own frame and a remove button. Which bundled
+  sets are on, and their colours, are remembered. A station in several
+  sets lists every velocity in its popup.
+- With the global data on, buttons for Eurasia, N. America, Pacific,
+  S. America, Australia and Africa (GSRM v2.1) join the presets.
 - Fit a frame to sites you choose (weighted or not), with the pole's 1σ,
   RMS residual and χ²/dof; the chosen sites get green rings. Choose them by
   dragging a box, drawing a shape around them, or tapping them one by one;
@@ -26,7 +34,7 @@ Verifying). Not yet tried on a real phone.
 - Hillshade computed in the browser from AWS Terrain Tiles; Natural Earth
   borders and place names; PB2002 plate boundaries; each can be turned off.
 - Upload a CSV/text file (same columns, optional correlation), choose its
-  frame; download the velocities in the current frame as CSV.
+  frame; download the shown velocities in the current frame as CSV.
 
 ## Decisions
 
@@ -36,11 +44,10 @@ Verifying). Not yet tried on a real phone.
   on github.io may not read it. Instead `tools/update-midas.py` converts it
   to `data/midas-igs20.csv` (1.7 MB, 0.6 MB gzipped), the app loads that and
   shows its date, and the upload reads a raw MIDAS file for the latest.
-  **Owner: how should the copy be refreshed?** By hand (run the script and
-  commit), or a scheduled GitHub Action that runs it, weekly say, and
-  commits (about 0.5 MB of git history per refresh; or deploys Pages from
-  an Action without committing). If NGL ever adds CORS, `loadDataset` can
-  fetch the URL directly.
+  The copy is refreshed **by hand** (run the script and commit), as the
+  owner chose (December 2026); no scheduled Action. After a refresh,
+  re-run `tools/convert-wang-shen.py --fit` to see that the China tie
+  still holds. If NGL ever adds CORS, the app could fetch the URL directly.
 - **GSRM v2.1 poles from Kreemer's file, not the pasted table (v0.5).** The
   table given to us (Kreemer et al. 2014) is the Pacific-fixed one (PA =
   0, 0, 0). The poles relative to IGS08 are in GSRM's `poles.IGS08`
@@ -61,6 +68,29 @@ Verifying). Not yet tried on a real phone.
   mm/yr (23 354 site–plate pairs over 8 plates checked; only LSJ1, in the
   NA and PA files, disagrees, by 33 and 53 mm/yr, apparently a different
   solution for that site in NGL's files).
+- **Several datasets at once (v0.6).** Asked for: show MIDAS with the
+  default data and uploads (they barely overlap), colours per set and
+  changeable, every velocity of a shared site in the popup. All shown sets
+  are rotated to ITRF2014 and joined into one table, so the frame, fit and
+  fixed-site code is unchanged; each site carries its set. A fit or a
+  held site uses whichever sets are shown (twins count twice in a fit).
+  The "Frame of file" select is gone: each upload has its own frame in its
+  row. Shared stations: same name (ignoring case and punctuation) within
+  2 km; different solutions of the same site keep their own arrows.
+- **China: Wang & Shen (2020) (v0.6).** Asked for: a recent compilation
+  for China, which MIDAS mostly lacks. Wang & Shen (2020), 3273 sites, is
+  the most complete recent field; we took the copy of their table in
+  FICORO_GNSS (Castro-Perdomo 2024, MIT licence), in plain text. It is
+  relative to stable Eurasia, through their own Euler vector for Eurasia
+  relative to ITRF2008, (−0.087, −0.514, 0.741) mas/yr from 10 sites in
+  northern Europe and Siberia (found by the owner in the paper), which the
+  app uses as is. At 141 stations shared with MIDAS the two agree to an RMS
+  of 0.74 mm/yr (single stations up to ~2, e.g. BJFS; mean offset under
+  0.2 mm/yr). A rotation fitted to MIDAS instead (the first version of
+  v0.6) is within 0.24 mm/yr of it, so the published pole is kept.
+- **Plate buttons with the global data (v0.6)**: Eurasia, N. America,
+  Pacific, S. America, Australia, Africa; shown only while the global data
+  is on, as asked, so the default India-centred view keeps its short row.
 - MIDAS lines with σ = 9999.999 m/yr (no uncertainty; 17 of 21 904) are
   left out, as their ellipses would cover the map.
 
@@ -92,8 +122,8 @@ Verifying). Not yet tried on a real phone.
   sigmas of 0.01–0.03 mm/yr, so a weighted fit that includes them has
   χ²/dof in the thousands and unscaled pole sigmas would be meaninglessly
   small. Unweighted fits scale by the residual variance.
-- Uploaded files are assumed to be in ITRF2014 until the user changes "Frame
-  of file"; the message after an upload says so.
+- Uploaded files are assumed to be in ITRF2014 until the user changes the
+  frame in their row; the message after an upload says so.
 - Arrow length is in screen pixels per mm/yr, constant through zooms (the
   usual for interactive velocity maps); default 2 (0.7 on phones).
 - Spherical Earth, R = 6371 km. Differences from an ellipsoidal treatment are
@@ -117,6 +147,9 @@ Verifying). Not yet tried on a real phone.
 - [ ] Holding a site and dragging the pole sliders: does it feel natural?
 - [ ] Is the hillshade too strong or too faint at the zooms you use?
 - [ ] Upload a file from the phone (Files app): does it work?
+- [ ] Three datasets on: are the colours easy to tell apart on the map, and
+      is the colour picker usable on the phone?
+- [ ] A shared station's popup (e.g. LHAS with China and Global on): readable?
 
 ## Ideas / open questions
 
@@ -124,7 +157,6 @@ Verifying). Not yet tried on a real phone.
 - A custom pole for the *data* frame of uploads (now presets only).
 - Read uploads by header names (e.g. Lindsey's `Lon,Lat,Ve,Vn,Vu,Se,Sn,Su,Name`),
   not only by column order.
-- Choose which source datasets to show (checkboxes per paper).
 - Share a view by URL (frame, pole, fixed site, map view in the hash).
 - Show the Euler pole (and its error ellipse after a fit) on the map.
 - Fitting: fit with a site held fixed (constrained least squares); let

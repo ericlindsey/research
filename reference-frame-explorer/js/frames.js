@@ -106,8 +106,22 @@ export const PLATES = GSRM.map(([code, name, lat, lon, rate, mark = '']) => ({
   id: 'gsrm-' + code, code, name, lat, lon, rate, gsrm: true, ...PLATE_SOURCES[mark],
 })).sort((a, b) => a.name.localeCompare(b.name));
 
+// Frames that bundled data are given in, but not offered as display frames.
+// "ws2020": the stable-Eurasia frame of Wang & Shen (2020): their Euler vector
+// of Eurasia relative to ITRF2008, (-0.087, -0.514, 0.741) mas/yr, estimated
+// from 10 sites in northern Europe and Siberia, as a
+// pole (converted with NumPy; a unit test converts it back). ITRF2008 shares
+// its rotation rate with ITRF2014. Fitting a rotation to the NGL MIDAS IGS20
+// velocities at the stations both have gives nearly the same pole
+// (tools/convert-wang-shen.py --fit).
+export const DATA_FRAMES = [
+  { id: 'ws2020', name: 'Eurasia (Wang & Shen 2020)', lat: 54.8727, lon: -99.6069, rate: 0.25167,
+    cite: 'Wang & Shen (2020)', doi: '10.1029/2019JB018774' },
+];
+
 export function preset(id) {
-  return PRESETS.find((p) => p.id === id) || PLATES.find((p) => p.id === id) || null;
+  return PRESETS.find((p) => p.id === id) || PLATES.find((p) => p.id === id) ||
+    DATA_FRAMES.find((p) => p.id === id) || null;
 }
 
 // ------------------------------------------------------------ small vector algebra

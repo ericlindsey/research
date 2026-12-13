@@ -54,6 +54,40 @@ Geodetic Laboratory (NGL), estimated with MIDAS.
 - Not kept verbatim (5.4 MB, and it changes every week); the app can read
   a raw `midas.IGS.txt` if you upload one.
 
+## china-wang-shen-2020.csv, wang-shen-2020.raw (the "China" data)
+
+GNSS velocities of continental China and its surroundings, 3273 sites,
+**relative to stable Eurasia** as published.
+
+- **Citation**: Wang, M. & Shen, Z.-K. (2020), Present-day crustal
+  deformation of continental China derived from GPS and its tectonic
+  implications, *J. Geophys. Res. Solid Earth* 125, e2019JB018774,
+  [doi:10.1029/2019JB018774](https://doi.org/10.1029/2019JB018774).
+- **Source**: `wang-shen-2020.raw` is a byte-for-byte copy of
+  `raw_input/wang_shen_2020.raw` in FICORO_GNSS (Castro-Perdomo, N. 2024,
+  [github.com/ncperdomo/FICORO_GNSS](https://github.com/ncperdomo/FICORO_GNSS),
+  MIT licence, [doi:10.5281/zenodo.13921189](https://doi.org/10.5281/zenodo.13921189)),
+  a compilation that holds the paper's table. Columns (GAMIT/GLOBK `.vel`
+  order, whitespace separated): lon, lat (degrees), ve, vn, e_adj, n_adj,
+  se, sn (mm/yr, 1σ), rho, vu, u_adj, su, site.
+- **Converted** by `tools/convert-wang-shen.py` to the app's columns
+  (`site, lon, lat, ve_mm_yr, vn_mm_yr, se_mm_yr, sn_mm_yr, rho, source`);
+  values are copied verbatim (a unit test checks every row). The `_GPS`
+  suffix FICORO adds to names is removed; names it marked `_GP1` are kept.
+  Vertical columns are dropped. Six names occur twice for different places
+  (JIRI, KAZA, MALI, POKH, TALA, TENG); both are kept.
+- **Frame**: stable Eurasia, defined in the paper by their Euler vector
+  of Eurasia relative to ITRF2008, (−0.087, −0.514, 0.741) mas/yr,
+  estimated from 10 sites in northern Europe and Siberia. The app uses it
+  as the data frame `ws2020` (`js/frames.js`: 54.8727°N, −99.6069°E,
+  0.25167°/Myr; ITRF2008 shares its rotation rate with ITRF2014 and IGS20).
+  Checked against `midas-igs20.csv` at the stations both have (within
+  0.5 km; MIDAS series of at least 4 years with σ under 1 mm/yr; 152
+  shared, 141 after dropping residuals over 3 RMS): RMS 0.74 mm/yr, mean
+  offset −0.16 E, −0.14 N mm/yr. The best-fitting rotation is within 0.24
+  mm/yr of it at every site (`convert-wang-shen.py --fit`). It is within
+  0.4 mm/yr of the GSRM v2.1 Eurasia pole.
+
 ## gsrm-v2.1-poles-igs08.txt, gsrm-v2.1-poles-pa.txt
 
 Plate rotation poles of the Global Strain Rate Model v2.1, Kreemer, C.,

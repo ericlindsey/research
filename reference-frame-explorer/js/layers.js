@@ -184,9 +184,17 @@ function ellipsePath(ctx, x, y, ra, rb, phi) {
 
 export const CONFIDENCE = { '1': 1, '95': Math.sqrt(-2 * Math.log(0.05)) }; // 2-D: 95% = 2.448 sigma
 
+/** '#rrggbb' to an rgba() string with alpha a. */
+export function rgba(hex, a) {
+  const v = parseInt(hex.slice(1), 16);
+  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
+}
+
 /**
  * state: {data, vel: {ve, vn}, scale (px per mm/yr), ellipses, conf, maxSigma,
  *         siteNames, selected, fixSite, fitSet (Uint8Array or null), visible (filled here)}
+ * data.ranges (optional): [{start, end, color}], consecutive blocks of sites
+ * drawn in one colour (one per dataset), in drawing order.
  */
 export function velocityDrawer(state) {
   return (ctx, map, bounds) => {
@@ -207,29 +215,30 @@ export function velocityDrawer(state) {
     }
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    // 1. error ellipses at the arrow tips
-    if (state.ellipses) {
+    const ranges = d.ranges && d.ranges.length ? d.ranges : [{ start: 0, end: n, color: '#14161c' }];
+    // 1. error ellipses at the arrow tips, in each dataset's colour
+    if (state.ellipses) for (const rg of ranges) {
       ctx.beginPath();
-      for (let i = 0; i < n; i++) {
+      for (let i = rg.start; i < rg.end; i++) {
         if (!vis[i]) continue;
         const [a, b, th] = ellipse(d.se[i], d.sn[i], d.rho[i]);
         const tx = P[2 * i] + v.ve[i] * s, ty = P[2 * i + 1] - v.vn[i] * s;
         const ra = Math.max(a * k * s, 0.5), rb = Math.max(b * k * s, 0.5);
         ellipsePath(ctx, tx, ty, ra, rb, -th);
       }
-      ctx.fillStyle = 'rgba(200, 40, 50, 0.13)';
+      ctx.fillStyle = rgba(rg.color, 0.12);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(190, 30, 45, 0.85)';
+      ctx.strokeStyle = rgba(rg.color, 0.8);
       ctx.lineWidth = 1;
       ctx.stroke();
     }
     // 2. arrows: a pale halo, then the shaft and head
-    const arrows = (style, width, grow) => {
+    const arrows = (style, width, grow, i0 = 0, i1 = n) => {
       ctx.strokeStyle = style;
       ctx.fillStyle = style;
       ctx.lineWidth = width;
       const shafts = new Path2D(), heads = new Path2D();
-      for (let i = 0; i < n; i++) {
+      for (let i = i0; i < i1; i++) {
         if (!vis[i]) continue;
         const x = P[2 * i], y = P[2 * i + 1];
         const dx = v.ve[i] * s, dy = -v.vn[i] * s;
@@ -253,20 +262,23 @@ export function velocityDrawer(state) {
       ctx.fill(heads);
       if (grow) ctx.stroke(heads);
     };
-    arrows('rgba(255, 255, 255, 0.75)', 3.6, 1.5);
-    arrows('#14161c', 1.6, 0);
-    // 3. stations
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      if (!vis[i]) continue;
-      ctx.moveTo(P[2 * i] + 2.4, P[2 * i + 1]);
-      ctx.arc(P[2 * i], P[2 * i + 1], 2.4, 0, 2 * Math.PI);
+    // each dataset over the ones before it: halo, then arrows, then stations
+    for (const rg of ranges) {
+      arrows('rgba(255, 255, 255, 0.75)', 3.6, 1.5, rg.start, rg.end);
+      arrows(rg.color, 1.6, 0, rg.start, rg.end);
+      // 3. stations
+      ctx.beginPath();
+      for (let i = rg.start; i < rg.end; i++) {
+        if (!vis[i]) continue;
+        ctx.moveTo(P[2 * i] + 2.4, P[2 * i + 1]);
+        ctx.arc(P[2 * i], P[2 * i + 1], 2.4, 0, 2 * Math.PI);
+      }
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
-    ctx.fillStyle = '#fff';
-    ctx.fill();
-    ctx.strokeStyle = '#14161c';
-    ctx.lineWidth = 1;
-    ctx.stroke();
     // 4. fixed site and selected site
     const ring = (i, color, r) => {
       if (i == null || i >= n) return;
