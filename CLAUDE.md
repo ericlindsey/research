@@ -10,7 +10,8 @@ app lives in its own top-level folder and is fully self-contained, as in the
 
 ```
 /                  repo root: README, LICENSE, this file
-/index.html        landing page for GitHub Pages, linking each app
+/index.html        landing page for GitHub Pages, linking each app (and VisualQuakes, a separate repo)
+/img/              images for the landing page (icons for apps hosted elsewhere)
 /gnss-velocities/  GNSS velocity map with switchable reference frames (see its CLAUDE.md and PLAN.md)
 ```
 

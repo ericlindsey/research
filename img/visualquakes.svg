@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Wrapped InSAR fringes around a fault: two lobes of colour cycles, drawn for this page -->
+  <defs><clipPath id="c"><rect width="64" height="64" rx="14"/></clipPath></defs>
+  <g clip-path="url(#c)" fill="none" stroke-width="3.2">
+    <rect width="64" height="64" fill="#eef1f4" stroke="none"/>
+    <g transform="translate(22 32) rotate(-20)">
+      <ellipse rx="19" ry="25" stroke="#4fb3ff"/><ellipse rx="15.5" ry="20" stroke="#5fd08a"/>
+      <ellipse rx="12" ry="15.5" stroke="#f2d04b"/><ellipse rx="8.5" ry="11" stroke="#f08a3c"/>
+      <ellipse rx="5" ry="6.5" stroke="#d9425a"/><ellipse rx="1.8" ry="2.4" stroke="#9b6be0"/>
+    </g>
+    <g transform="translate(44 32) rotate(-20)">
+      <ellipse rx="19" ry="25" stroke="#d9425a"/><ellipse rx="15.5" ry="20" stroke="#f08a3c"/>
+      <ellipse rx="12" ry="15.5" stroke="#f2d04b"/><ellipse rx="8.5" ry="11" stroke="#5fd08a"/>
+      <ellipse rx="5" ry="6.5" stroke="#4fb3ff"/><ellipse rx="1.8" ry="2.4" stroke="#9b6be0"/>
+    </g>
+  </g>
+  <path d="M27 14 L37 50" stroke="#14161c" stroke-width="3" stroke-linecap="round"/>
+</svg>
