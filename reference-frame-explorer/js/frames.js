@@ -45,6 +45,16 @@ export const PRESETS = [
 // from Bird (2003) and '#' from DeMets et al. (2010), tied to IGS08 by GSRM
 // through the Pacific plate. Names as in Kreemer et al. (2014); "Africa" is
 // Nubia (Somalia, Rovuma and Lwandle are separate plates).
+//
+// Left out: Burma (BU; GSRM -4.73124, -76.34899, 2.33094, from Bird 2003).
+// GSRM and NGL carry Bird's pole over correctly (poles.PA's 8.894, -75.511,
+// 2.667 is Bird's Burma-Pacific pole; the IGS08 one is it minus the IGS08
+// line), but the pole itself is not fitted to GPS: Burma-Sunda is
+// 2.17 deg/Myr about a point near 12N 105E, which moves western Myanmar at
+// 60-90 mm/yr in ITRF2014 against 35-45 observed (Lindsey et al. 2023), and
+// leaves 30-45 mm/yr in NGL's own midas.BU.txt. The Myanmar preset is the
+// frame to use there. See PLAN.md.
+export const GSRM_LEFT_OUT = ['BU'];
 export const PLATE_SOURCES = {
   '': { cite: 'Kreemer et al. (2014)', doi: '10.1002/2014GC005407' },
   '*': { cite: 'Bird (2003) via Kreemer et al. (2014)', doi: '10.1029/2001GC000252' },
@@ -59,7 +69,6 @@ const GSRM = [ // code, name, lat (deg N), lon (deg E), rate (deg/Myr) wrt IGS08
   ['AU', 'Australia', 32.35934, 38.00460, 0.63025],
   ['BC', 'Baja California', -62.53280, 105.37645, 0.65852],
   ['BG', 'Bering', -44.08003, -54.23429, 0.33133],
-  ['BU', 'Burma', -4.73124, -76.34899, 2.33094, '*'],
   ['CA', 'Caribbean', 36.86449, -99.47775, 0.27394],
   ['CL', 'Caroline', -76.95682, 36.89800, 0.56482, '#'],
   ['CO', 'Cocos', 26.69361, -124.83619, 1.16025, '#'],
