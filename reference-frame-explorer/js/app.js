@@ -40,6 +40,7 @@ const DEFAULTS = {
   conf: '1',
   maxSigma: 10,              // >= 10 means show all
   siteNames: false,
+  showOutliers: false,       // draw sites flagged in the data's "outlier" column
   labels: true,
   borders: true,
   plates: true,
@@ -52,7 +53,7 @@ for (const b of BUNDLED) DEFAULTS.sets[b.key] = { on: b.key === 'default', color
 // ------------------------------------------------------------------ settings in the URL
 //
 // #v=lat,lon,zoom&f=frame&p=lat,lon,rate&fix=siteKey&d=default.china&c=china-c2410c
-//  &s=scale&e=0&conf=95&sig=2&n=1&hide=labels.borders.plates&w=0
+//  &s=scale&e=0&conf=95&sig=2&n=1&out=1&hide=labels.borders.plates&w=0
 // Only what differs from DEFAULTS is written; anything unreadable is ignored.
 
 const HIDE = ['labels', 'borders', 'plates'];
@@ -84,6 +85,7 @@ function readHash(hash) {
   if (q.get('conf') === '95') st.conf = '95';
   const sg = num(q.get('sig'), 0.1, 10); if (sg != null) st.maxSigma = sg;
   if (q.get('n') === '1') st.siteNames = true;
+  if (q.get('out') === '1') st.showOutliers = true;
   for (const h of (q.get('hide') || '').split('.')) if (HIDE.includes(h)) st[h] = false;
   if (q.get('w') === '0') st.fitWeighted = false;
   return st;
@@ -104,6 +106,7 @@ function hashOf(st) {
   if (st.conf !== '1') q.set('conf', st.conf);
   if (st.maxSigma < 10) q.set('sig', trim(st.maxSigma, 2));
   if (st.siteNames) q.set('n', '1');
+  if (st.showOutliers) q.set('out', '1');
   const hide = HIDE.filter((h) => !st[h]);
   if (hide.length) q.set('hide', hide.join('.'));
   if (!st.fitWeighted) q.set('w', '0');
@@ -114,7 +117,7 @@ const settings = readHash(location.hash);
 
 const draw = {               // what the velocity layer reads
   data: null, vel: null, scale: settings.scale, ellipses: settings.ellipses, conf: settings.conf,
-  maxSigma: Infinity, siteNames: settings.siteNames, selected: null, fixSite: null, fitSet: null,
+  maxSigma: Infinity, siteNames: settings.siteNames, showOutliers: settings.showOutliers, selected: null, fixSite: null, fitSet: null,
 };
 let fit = null;              // the sites chosen for a fit: {idx, res, held}, until the frame changes
 // the datasets: bundled ones, then uploads. raw: the parsed table (in its own frame), once loaded.
@@ -254,6 +257,7 @@ function update() {
   draw.conf = settings.conf;
   draw.maxSigma = settings.maxSigma >= 10 ? Infinity : settings.maxSigma;
   draw.siteNames = settings.siteNames;
+  draw.showOutliers = settings.showOutliers;
   velLayer.redraw();
   if (baseLayer) baseLayer.redraw();
   refreshControls();
@@ -690,6 +694,7 @@ function buildControls() {
     el.addEventListener('change', () => { settings[key] = el.type === 'checkbox' ? el.checked : el.value; update(); });
   };
   bind('ellipses', 'ellipses'); bind('conf', 'conf'); bind('sitenames', 'siteNames');
+  bind('outliers', 'showOutliers');
   bind('labels', 'labels'); bind('borders', 'borders'); bind('plates', 'plates');
 
   // data
@@ -731,6 +736,7 @@ function refreshControls() {
   $('ellipses').checked = settings.ellipses;
   $('conf').value = settings.conf;
   $('sitenames').checked = settings.siteNames;
+  $('outliers').checked = settings.showOutliers;
   $('labels').checked = settings.labels;
   $('borders').checked = settings.borders;
   $('plates').checked = settings.plates;
@@ -743,6 +749,9 @@ function refreshControls() {
   const d = draw.data;
   const shown = d && draw.visible ? draw.visible.reduce((a, b) => a + b, 0) : 0;
   const nsets = d && d.ranges ? d.ranges.length : 0;
+  const nout = d && d.outlier ? d.outlier.reduce((a, x) => a + (x ? 1 : 0), 0) : 0;
+  $('outlierrow').hidden = !nout;
+  $('outliercount').textContent = nout ? `(${nout.toLocaleString('en')} flagged${settings.showOutliers ? '' : ', hidden'})` : '';
   $('datanote').textContent = !d ? 'Loading…' : !d.n ? 'No data shown: tick a dataset below or upload one.'
     : `${d.n.toLocaleString('en')} sites${nsets > 1 ? ` in ${nsets} datasets` : ''}${shown < d.n ? `, ${shown.toLocaleString('en')} in view` : ''}.`;
   refreshSetList();
@@ -866,6 +875,12 @@ function popupContent(i) {
     const src = d.source[j];
     entry.querySelector('.t').textContent = src && src !== set.name ? `${set.label}: ${src}` : `${set.label}: ${set.name}`;
     if (j !== i && d.site[j] !== d.site[i]) entry.querySelector('.t').textContent += ` (as ${d.site[j]})`;
+    if (d.outlier[j]) {
+      const w = document.createElement('div');
+      w.className = 'outl';
+      w.textContent = `Flagged as an outlier: ${d.outlier[j]}`;
+      entry.appendChild(w);
+    }
     box.appendChild(entry);
   }
   if (twins.length > 1) el.classList.add('multi');
@@ -897,10 +912,11 @@ function rebuild() {
   const shown = sets.filter((s) => s.on && s.raw && s.raw.n).sort((a, b) => rank(a) - rank(b));
   const n = shown.reduce((a, s) => a + s.raw.n, 0);
   const d = {
-    site: new Array(n), source: new Array(n), tag: new Array(n), norm: new Array(n),
+    site: new Array(n), source: new Array(n), outlier: new Array(n), tag: new Array(n), norm: new Array(n),
     lon: new Float64Array(n), lat: new Float64Array(n), ve: new Float64Array(n), vn: new Float64Array(n),
     se: new Float64Array(n), sn: new Float64Array(n), rho: new Float64Array(n),
-    hasSource: true, hasRho: shown.some((s) => s.raw.hasRho), n, ranges: [],
+    hasSource: true, hasRho: shown.some((s) => s.raw.hasRho), hasOutlier: shown.some((s) => s.raw.hasOutlier),
+    n, ranges: [],
   };
   let k = 0;
   for (const s of shown) {
@@ -911,6 +927,7 @@ function rebuild() {
       { ve: new Float64Array(r.n), vn: new Float64Array(r.n) });
     for (let i = 0; i < r.n; i++, k++) {
       d.site[k] = r.site[i]; d.source[k] = r.source[i] || s.name; d.tag[k] = s.key;
+      d.outlier[k] = (r.outlier && r.outlier[i]) || '';
       d.norm[k] = r.site[i].toUpperCase().replace(/[^A-Z0-9]/g, '');
       d.lon[k] = r.lon[i]; d.lat[k] = r.lat[i]; d.ve[k] = it.ve[i]; d.vn[k] = it.vn[i];
       d.se[k] = r.se[i]; d.sn[k] = r.sn[i]; d.rho[k] = r.rho[i];

@@ -6,7 +6,9 @@
 // with # or % are comments; a first line that is not numeric is a header.
 // If the header names a column "source" (any position after the 7th), its
 // text is kept per site (the bundled default data says which paper each
-// site comes from).
+// site comes from). A column "outlier" is kept the same way: empty for a
+// good site, else why it is doubtful (tools/update-midas.py flags the global
+// data); the app hides such sites unless asked to show them.
 //
 // A MIDAS velocity file of the Nevada Geodetic Laboratory (midas.IGS.txt and
 // the like: 27 columns, the second a "MIDAS..." version label) is recognised
@@ -14,9 +16,9 @@
 
 export function parseVelocities(text) {
   if (isMidas(text)) return parseMidas(text);
-  const site = [], lon = [], lat = [], ve = [], vn = [], se = [], sn = [], rho = [], source = [];
+  const site = [], lon = [], lat = [], ve = [], vn = [], se = [], sn = [], rho = [], source = [], outlier = [];
   const bad = []; // {line, reason}
-  let hasRho = false, sawData = false, header = null, srcCol = -1;
+  let hasRho = false, sawData = false, header = null, srcCol = -1, outCol = -1;
   const lines = text.split(/\r\n|\r|\n/);
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i].trim();
@@ -28,7 +30,9 @@ export function parseVelocities(text) {
     if (!numericCols) {
       if (!sawData && header === null) {
         header = raw;
-        srcCol = splitLine(raw).findIndex((h, k) => k >= 7 && /^source$/i.test(h));
+        const cols = splitLine(raw);
+        srcCol = cols.findIndex((h, k) => k >= 7 && /^source$/i.test(h));
+        outCol = cols.findIndex((h, k) => k >= 7 && /^outlier$/i.test(h));
         continue;
       }
       bad.push({ line: i + 1, reason: parts.length < 7 ? `${parts.length} columns, need 7` : 'not a number' });
@@ -44,6 +48,7 @@ export function parseVelocities(text) {
       if (Number.isFinite(v) && v >= -1 && v <= 1) { r = v; hasRho = true; }
     }
     source.push(srcCol >= 0 ? parts[srcCol] || '' : '');
+    outlier.push(outCol >= 0 ? parts[outCol] || '' : '');
     site.push(parts[0]); lon.push(x); lat.push(y); ve.push(e); vn.push(n); se.push(s1); sn.push(s2); rho.push(r);
   }
   unwrapLongitudes(lon);
@@ -51,7 +56,8 @@ export function parseVelocities(text) {
     site, lon: Float64Array.from(lon), lat: Float64Array.from(lat),
     ve: Float64Array.from(ve), vn: Float64Array.from(vn),
     se: Float64Array.from(se), sn: Float64Array.from(sn), rho: Float64Array.from(rho),
-    source, hasSource: source.some((x) => x), hasRho, header, bad, n: site.length,
+    source, hasSource: source.some((x) => x), outlier, hasOutlier: outlier.some((x) => x),
+    hasRho, header, bad, n: site.length,
   };
 }
 
@@ -135,7 +141,7 @@ function parseMidas(text) {
     site, lon: Float64Array.from(lon), lat: Float64Array.from(lat),
     ve: Float64Array.from(ve), vn: Float64Array.from(vn),
     se: Float64Array.from(se), sn: Float64Array.from(sn), rho: new Float64Array(N),
-    source, hasSource: N > 0, hasRho: false, header: null, bad, n: N, format: 'midas',
+    source, hasSource: N > 0, outlier: new Array(N).fill(''), hasOutlier: false, hasRho: false, header: null, bad, n: N, format: 'midas',
   };
 }
 
@@ -143,13 +149,14 @@ function parseMidas(text) {
 export function toCSV(d, v, frameNote) {
   const fmt = (x) => (Math.round(x * 1e4) / 1e4).toString();
   const head = `# velocities in mm/yr relative to: ${frameNote}\n` +
-    'site,lon,lat,ve_mm_yr,vn_mm_yr,se_mm_yr,sn_mm_yr' + (d.hasRho || d.hasSource ? ',rho' : '') +
-    (d.hasSource ? ',source' : '');
+    'site,lon,lat,ve_mm_yr,vn_mm_yr,se_mm_yr,sn_mm_yr' + (d.hasRho || d.hasSource || d.hasOutlier ? ',rho' : '') +
+    (d.hasSource || d.hasOutlier ? ',source' : '') + (d.hasOutlier ? ',outlier' : '');
   const rows = [];
   for (let i = 0; i < d.n; i++) {
     rows.push([d.site[i], d.lon[i], d.lat[i], fmt(v.ve[i]), fmt(v.vn[i]), d.se[i], d.sn[i]]
-      .concat(d.hasRho ? [d.rho[i]] : d.hasSource ? [''] : [])
-      .concat(d.hasSource ? [d.source[i]] : []).join(','));
+      .concat(d.hasRho ? [d.rho[i]] : d.hasSource || d.hasOutlier ? [''] : [])
+      .concat(d.hasSource || d.hasOutlier ? [d.hasSource ? d.source[i] : ''] : [])
+      .concat(d.hasOutlier ? [d.outlier[i]] : []).join(','));
   }
   return head + '\n' + rows.join('\n') + '\n';
 }

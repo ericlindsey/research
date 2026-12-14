@@ -53,7 +53,12 @@
     A copy of NGL's <code>midas.IGS.txt</code> is bundled (the date is shown when it
     loads), as NGL's server does not let web pages read the file directly; for the
     latest, download it from NGL and upload it here. IGS20 is used as ITRF2014:
-    the two frames do not rotate relative to each other.</p>
+    the two frames do not rotate relative to each other. About 1% of the sites
+    are flagged as outliers and hidden unless <b>Show outliers</b> is ticked (they
+    then get a red dot, and the popup says why): faster than 250 mm/yr, or more
+    than 20 mm/yr (and 4 times their neighbours' own scatter) from the median
+    velocity of the nearest sites within 100 km. An uploaded MIDAS file is not
+    checked this way.</p>
     <p><b>Frame poles</b> (relative to ITRF2014):
       India, Panda et al. (2020) <a href="https://doi.org/10.1029/2019TC006034" target="_blank" rel="noopener">doi</a>;
       Myanmar, Lindsey et al. (2023) <a href="https://doi.org/10.1016/j.epsl.2023.118384" target="_blank" rel="noopener">doi</a>;
@@ -130,6 +135,8 @@
         </select>
       </div>
       <label class="chk"><input type="checkbox" id="sitenames"> Site names</label>
+      <label class="chk" id="outlierrow" hidden><input type="checkbox" id="outliers"> Show outliers
+        <span id="outliercount" class="dim"></span></label>
     </div>
 
     <div class="group">
