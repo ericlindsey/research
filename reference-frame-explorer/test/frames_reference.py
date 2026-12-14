@@ -18,6 +18,7 @@ import os
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+LEFT_OUT = {"BU"}  # GSRM plates the app leaves out (js/frames.js GSRM_LEFT_OUT)
 R = 6371e3
 PRESETS = {  # Euler poles wrt ITRF2014: lat, lon (deg), rate (deg/Myr)
     "india": (50.82, 9.28, 0.538),
@@ -49,6 +50,8 @@ def gsrm_plates():
     with open(os.path.join(HERE, "..", "data", "gsrm-v2.1-poles-igs08.txt")) as f:
         for line in f:
             lat, lon, rate, code = line.split()
+            if code in LEFT_OUT:
+                continue
             out["gsrm-" + code] = (float(lat), float(lon), float(rate))
     return out
 

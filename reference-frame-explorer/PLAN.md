@@ -11,7 +11,7 @@ redirects here.
   Lindsey et al. (2023), 918 sites, India-fixed; the popup names the source.
 - Frames: India (Panda et al. 2020), ITRF2014, Myanmar (Lindsey et al. 2023),
   Sunda (Kreemer et al. 2014), Custom (pole lat/lon/rate sliders and boxes),
-  and any of the 50 GSRM v2.1 plates (Kreemer et al. 2014) from a list.
+  and any of the GSRM v2.1 plates (Kreemer et al. 2014) but Burma from a list.
 - Datasets, shown together, each in its own colour (changeable): India,
   Himalaya, Myanmar (the default data); China, Wang & Shen (2020), 3273
   sites; Global (NGL MIDAS), a bundled copy of NGL's MIDAS IGS20
@@ -61,6 +61,18 @@ redirects here.
   copy of the paper's no-net-rotation table agrees with the file for both,
   so those two pasted rows look like typos. (MintPy labels that NNR table
   "IGS08".) The Sunda preset is the GSRM IGS08 Sunda pole rounded.
+- **Burma plate left out (December 2026).** The GSRM Burma pole (BU, from
+  Bird 2003) made Myanmar spin about a pole near Cambodia. Checked: it is no
+  mistranslation. `poles.PA`'s Burma (8.894, −75.511, 2.667) is Bird's
+  PB2002 Burma–Pacific pole, `poles.IGS08`'s is that minus the IGS08 line
+  as for every plate, and the app reproduces NGL's `midas.BU.txt` (21 sites)
+  to 0.001 mm/yr. The pole itself is wrong for Myanmar: Burma–Sunda is
+  2.17°/Myr about 12°N 105°E, which gives 60–90 mm/yr in ITRF2014 at Kalay,
+  Monywa and Pyay against 35–45 observed (Lindsey et al. 2023; misfits
+  32–55 mm/yr, and 30–45 mm/yr left in NGL's own Burma-fixed file at the
+  Andaman and Sumatra sites). Using the Pacific-relative pole untranslated
+  is worse (100–130 mm/yr misfit). The owner chose to remove it rather than
+  keep it with a warning; the Myanmar preset is the frame for Myanmar.
 - **IGS08 poles with IGS20 data.** ITRF2014's rotation rate is aligned to
   ITRF2008's and ITRF2020's to ITRF2014's, so the frames share their
   rotation and the poles apply as they are; translation rates differ by a

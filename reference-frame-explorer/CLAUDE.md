@@ -2,7 +2,7 @@
 
 An interactive map of horizontal GNSS velocities (arrows with error
 ellipses) whose reference frame can be changed live: presets (India, ITRF2014,
-Myanmar, Sunda), any of the 50 plates of GSRM v2.1 (Kreemer et al. 2014), a
+Myanmar, Sunda), any of 49 of the 50 plates of GSRM v2.1 (Kreemer et al. 2014; Burma is left out), a
 custom Euler pole, the best-fitting frame for sites you choose (box, drawn
 shape or taps), or a frame that holds one site at rest. Several datasets
 can be shown at once, each in its own colour (the user can change it):
@@ -88,7 +88,9 @@ translucent panel (bottom sheet on phones), in the style of
      the first such site. Selecting a preset releases it and clears a fit.
    - **Plates** (`PLATES`): the GSRM v2.1 poles relative to IGS08, copied from
      Kreemer's file `poles.IGS08` (`data/gsrm-v2.1-poles-igs08.txt`, a unit
-     test checks every value), ids `gsrm-XX`; `preset(id)` finds presets, plates and data
+     test checks every value), ids `gsrm-XX`, all but Burma (`GSRM_LEFT_OUT`:
+     Bird's 2003 pole, carried over correctly but 2× too fast in Myanmar;
+     see PLAN.md); `preset(id)` finds presets, plates and data
      frames. While the global data is shown, six large plates get their own
      buttons under the presets (`QUICK_PLATES`: Eurasia, N. America, Pacific,
      S. America, Australia, Africa); the list then offers the rest. IGS08 is used as ITRF2014 (and IGS20 data as ITRF2014): the
@@ -96,7 +98,7 @@ translucent panel (bottom sheet on phones), in the style of
      ITRF2014's, so they share their rotation; only translation rates differ,
      by a few tenths of a mm/yr. These are the poles NGL applies to its own
      plate-fixed MIDAS files, and the app reproduces those to 0.001 mm/yr
-     (`test/ngl_reference.py` fixture). 6 poles come from Bird (2003) and 8
+     (`test/ngl_reference.py` fixture). 5 poles come from Bird (2003) and 8
      from DeMets et al. (2010), as in GSRM (`cite` says which).
    - Pole uncertainties are not propagated into the arrows: ellipses are the
      data's own (1σ, or 95% = 2.448σ for 2-D).

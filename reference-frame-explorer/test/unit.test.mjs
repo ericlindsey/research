@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PRESETS, PLATES, preset, poleToVector, vectorToPole, siteFactors, transform, ellipse, rotationVelocity, fitRotation,
+import { PRESETS, PLATES, GSRM_LEFT_OUT, preset, poleToVector, vectorToPole, siteFactors, transform, ellipse, rotationVelocity, fitRotation,
   fixedLine, projectOnLine, solveOnLine, poleSigmas } from '../js/frames.js';
 import { parseVelocities, unwrapLongitudes, toCSV, siteKey } from '../js/data.js';
 
@@ -70,17 +70,20 @@ test('frame changes match the NumPy reference (every preset pair, every GSRM pla
     }
   }
   assert.ok(worst < 1e-9, `max difference ${worst} mm/yr`);
-  assert.equal(fixture.cases.filter((c) => c.frame.startsWith('gsrm-')).length, 50);
+  assert.equal(fixture.cases.filter((c) => c.frame.startsWith('gsrm-')).length, 49);
 });
 
 // ------------------------------------------------------------ GSRM v2.1 plates and NGL MIDAS data
 
-test('GSRM plates are the poles of the GSRM file poles.IGS08, verbatim', () => {
+test('GSRM plates are the poles of the GSRM file poles.IGS08, verbatim, but Burma', () => {
   const file = readFileSync(new URL('../data/gsrm-v2.1-poles-igs08.txt', here), 'utf8').trim().split('\n');
-  assert.equal(PLATES.length, 50);
+  assert.equal(PLATES.length, 49);
   assert.equal(file.length, 50);
+  assert.deepEqual(GSRM_LEFT_OUT, ['BU']);
+  assert.equal(preset('gsrm-BU'), null);
   for (const line of file) {
     const [lat, lon, rate, code] = line.trim().split(/\s+/);
+    if (GSRM_LEFT_OUT.includes(code)) continue;
     const p = PLATES.find((q) => q.code === code);
     assert.ok(p, code);
     assert.deepEqual([p.lat, p.lon, p.rate], [+lat, +lon, +rate], code);

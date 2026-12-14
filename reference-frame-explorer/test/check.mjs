@@ -259,7 +259,8 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.match(await page.locator('.setrow[data-key="global"] .ssub').textContent(), /^[\d,]+ sites · IGS20$/);
   // the big plates get buttons while the global data is shown
   assert.equal(await page.locator('#frameseg button.plate').count(), 6);
-  assert.equal(await page.locator('#plateselect option').count(), 51);
+  assert.equal(await page.locator('#plateselect option').count(), 50); // 49 plates (Burma left out) + prompt
+  assert.equal(await page.locator('#plateselect option[value="gsrm-BU"]').count(), 0);
   await page.getByRole('button', { name: 'Australia' }).click();
   assert.match(await page.locator('#framenote').textContent(), /Australia fixed \(GSRM v2\.1, Kreemer et al\. \(2014\)\)/);
   [e, n] = await vel(page, 'TIDB');

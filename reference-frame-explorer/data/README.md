@@ -106,6 +106,8 @@ Rate Model, *Geochem. Geophys. Geosyst.* 15, 3849–3889,
 - Codes marked in the paper: BU, EA, GP, JZ, NI, SS are from Bird (2003) and
   CL, CO, CP, JF, LW, RI, SC, SW from DeMets et al. (2010), tied to IGS08
   through the Pacific plate.
+- The app leaves out Burma (BU): Bird's pole is about twice too fast in
+  Myanmar (see `PLAN.md`). The files are kept verbatim, BU included.
 - Why the file and not the paper's table: see `PLAN.md` (Decisions).
 
 ## panda-lindsey-2024.csv
