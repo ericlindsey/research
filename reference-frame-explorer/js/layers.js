@@ -74,6 +74,21 @@ function projector(lines) {
   };
 }
 
+/** Width of the world in pixels at the map's zoom (one copy of it, 360° of longitude). */
+export const worldWidth = (map) => 256 * Math.pow(2, map.getZoom());
+
+/**
+ * The copies of the world that can show something in `bounds` (layer pixels):
+ * k such that features at x + k·W, for x (copy 0) from xmin to xmax, plus a
+ * margin, overlap the bounds. Leaflet repeats the tiles east and west, but an
+ * overlay is drawn where it is projected, so we draw it once per copy.
+ */
+export function worldCopies(map, bounds, xmin, xmax, margin) {
+  const W = worldWidth(map), out = [];
+  for (let k = Math.ceil((bounds.min.x - xmax - margin) / W); k <= Math.floor((bounds.max.x - xmin + margin) / W); k++) out.push(k);
+  return out;
+}
+
 function strokeLines(ctx, proj, origin, bounds) {
   const ox = origin.x, oy = origin.y;
   const x0 = bounds.min.x, y0 = bounds.min.y, x1 = bounds.max.x, y1 = bounds.max.y;
@@ -113,19 +128,21 @@ export function basemapDrawer(basemap, opts) {
   return (ctx, map, bounds) => {
     const origin = map.getPixelOrigin();
     const z = map.getZoom();
+    const W = worldWidth(map);
+    const copies = worldCopies(map, bounds, -origin.x, W - origin.x, 0); // the world spans 0..W absolute
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     if (opts.borders) {
       ctx.strokeStyle = 'rgba(70, 70, 80, 0.55)';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 3]);
-      strokeLines(ctx, borders(map), origin, bounds);
+      for (const k of copies) strokeLines(ctx, borders(map), { x: origin.x - k * W, y: origin.y }, bounds);
       ctx.setLineDash([]);
     }
     if (opts.plates) {
       ctx.strokeStyle = 'rgba(150, 45, 30, 0.6)';
       ctx.lineWidth = 1.6;
-      strokeLines(ctx, plates(map), origin, bounds);
+      for (const k of copies) strokeLines(ctx, plates(map), { x: origin.x - k * W, y: origin.y }, bounds);
     }
     if (!opts.labels) return;
     // labels are placed in view (container) coordinates so they avoid each other
@@ -139,9 +156,9 @@ export function basemapDrawer(basemap, opts) {
     ctx.font = `600 11px ${FONT}`;
     ctx.fillStyle = 'rgba(60, 60, 70, 0.85)';
     ctx.textAlign = 'center';
-    for (const [name, lon, lat, minZ] of basemap.countries) {
+    for (const k of copies) for (const [name, lon, lat, minZ] of basemap.countries) {
       if (minZ > z + 1) continue;
-      const p = map.latLngToLayerPoint([lat, lon]);
+      const p = map.latLngToLayerPoint([lat, lon]).add([k * W, 0]);
       if (!inView(p)) continue;
       const text = name.toUpperCase();
       ctx.letterSpacing = '1.2px';
@@ -150,9 +167,9 @@ export function basemapDrawer(basemap, opts) {
     }
     ctx.letterSpacing = '0px';
     ctx.textAlign = 'left';
-    for (const [name, lon, lat, minZ, capital] of basemap.places) {
+    for (const k of copies) for (const [name, lon, lat, minZ, capital] of basemap.places) {
       if (minZ > z + 1.2) break; // sorted by minZoom
-      const p = map.latLngToLayerPoint([lat, lon]);
+      const p = map.latLngToLayerPoint([lat, lon]).add([k * W, 0]);
       if (!inView(p)) continue;
       ctx.font = `${capital ? 600 : 400} ${capital ? 12 : 11}px ${FONT}`;
       const w = ctx.measureText(name).width;
@@ -200,19 +217,42 @@ export function velocityDrawer(state) {
   return (ctx, map, bounds) => {
     const d = state.data, v = state.vel;
     if (!d || !d.n) return;
-    const n = d.n, s = state.scale, k = CONFIDENCE[state.conf] || 1;
+    const n = d.n, s = state.scale;
     if (!state.px || state.px.length !== 2 * n) state.px = new Float64Array(2 * n);
     if (!state.visible || state.visible.length !== n) state.visible = new Uint8Array(n);
-    const P = state.px, vis = state.visible;
+    const P = state.px, visAll = state.visible;
     const x0 = bounds.min.x, y0 = bounds.min.y, x1 = bounds.max.x, y1 = bounds.max.y;
+    let xmin = Infinity, xmax = -Infinity;
     for (let i = 0; i < n; i++) {
       const p = map.latLngToLayerPoint([d.lat[i], d.lon[i]]);
       P[2 * i] = p.x; P[2 * i + 1] = p.y;
-      const ok = Math.max(d.se[i], d.sn[i]) <= state.maxSigma;
-      const tx = p.x + v.ve[i] * s, ty = p.y - v.vn[i] * s;
-      const inside = (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) || (tx > x0 && tx < x1 && ty > y0 && ty < y1);
-      vis[i] = ok && inside ? 1 : 0;
+      if (p.x < xmin) xmin = p.x;
+      if (p.x > xmax) xmax = p.x;
     }
+    // the data are drawn on every copy of the world in view (k: shifted by k·360°)
+    const W = worldWidth(map);
+    state.worldW = W;
+    state.copies = worldCopies(map, bounds, xmin, xmax, 400);
+    visAll.fill(0);
+    for (const k of state.copies) {
+      const vis = new Uint8Array(n), ox = k * W;
+      for (let i = 0; i < n; i++) {
+        if (Math.max(d.se[i], d.sn[i]) > state.maxSigma) continue;
+        const px = P[2 * i] + ox, py = P[2 * i + 1];
+        const tx = px + v.ve[i] * s, ty = py - v.vn[i] * s;
+        if ((px > x0 && px < x1 && py > y0 && py < y1) || (tx > x0 && tx < x1 && ty > y0 && ty < y1)) vis[i] = visAll[i] = 1;
+      }
+      ctx.save();
+      ctx.translate(ox, 0);
+      drawCopy(ctx, vis);
+      ctx.restore();
+    }
+  };
+
+  /** Everything for one copy of the world; vis: the sites to draw (in view and passing the σ filter). */
+  function drawCopy(ctx, vis) {
+    const d = state.data, v = state.vel, P = state.px;
+    const n = d.n, s = state.scale, k = CONFIDENCE[state.conf] || 1;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     const ranges = d.ranges && d.ranges.length ? d.ranges : [{ start: 0, end: n, color: '#14161c' }];
@@ -316,22 +356,28 @@ export function velocityDrawer(state) {
         ctx.fillText(d.site[i], x, y);
       }
     }
-  };
+  }
 }
 
-/** Index of the site nearest to a layer point (station or arrow tip), within r px. */
+/**
+ * The site nearest to a layer point (station or arrow tip), within r px, on
+ * any copy of the world drawn: {i, k} (k: the copy, shifted by k·360°) or null.
+ */
 export function hitTest(state, lp, r) {
   const d = state.data, v = state.vel, P = state.px, vis = state.visible;
   if (!d || !P || !vis) return null;
   let best = null, bd = r * r;
-  for (let i = 0; i < d.n; i++) {
-    if (!vis[i]) continue;
-    const x = P[2 * i], y = P[2 * i + 1];
-    const d1 = (x - lp.x) ** 2 + (y - lp.y) ** 2;
-    const tx = x + v.ve[i] * state.scale, ty = y - v.vn[i] * state.scale;
-    const d2 = (tx - lp.x) ** 2 + (ty - lp.y) ** 2;
-    const dd = Math.min(d1, d2 * 1.5);
-    if (dd < bd) { bd = dd; best = i; }
+  for (const k of state.copies || [0]) {
+    const ox = k * (state.worldW || 0);
+    for (let i = 0; i < d.n; i++) {
+      if (!vis[i]) continue;
+      const x = P[2 * i] + ox, y = P[2 * i + 1];
+      const d1 = (x - lp.x) ** 2 + (y - lp.y) ** 2;
+      const tx = x + v.ve[i] * state.scale, ty = y - v.vn[i] * state.scale;
+      const d2 = (tx - lp.x) ** 2 + (ty - lp.y) ** 2;
+      const dd = Math.min(d1, d2 * 1.5);
+      if (dd < bd) { bd = dd; best = { i, k }; }
+    }
   }
   return best;
 }

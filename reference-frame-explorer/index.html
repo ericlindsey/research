@@ -75,6 +75,10 @@
     <code>site, lon, lat, ve, vn, se, sn</code> (mm/yr, 1σ), optionally an
     8th column with the east–north correlation, or a MIDAS velocity file from NGL
     (e.g. <code>midas.IGS.txt</code>). The file stays on your device.</p>
+    <p><b>Links</b>: the page address holds your settings (map view, frame, held site,
+    datasets and colours, display options), so a bookmark or a shared link opens the same
+    view; the plain address starts with the defaults. Uploaded data is never put in it.
+    A fit is kept as its pole.</p>
     <p><b>Map</b>: hillshade computed in your browser from
     <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>
     (<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">data sources</a>:
@@ -145,6 +149,16 @@
       </div>
       <input type="file" id="file" accept=".csv,.txt,.dat,.vel,.tsv,text/plain,text/csv" hidden>
       <div class="msg" id="datamsg"></div>
+    </div>
+
+    <div class="group">
+      <div class="gtitle">Link</div>
+      <div class="note">The page address keeps these settings (not uploaded data): copy it to come back to this view or share it. Reset starts afresh.</div>
+      <div class="btnrow">
+        <button class="btn" id="copylink">Copy link</button>
+        <button class="btn" id="reset">Reset</button>
+      </div>
+      <div class="msg" id="linkmsg"></div>
     </div>
   </div>
 </div>
