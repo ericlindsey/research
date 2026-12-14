@@ -209,7 +209,7 @@ export function rgba(hex, a) {
 
 /**
  * state: {data, vel: {ve, vn}, scale (px per mm/yr), ellipses, conf, maxSigma,
- *         siteNames, selected, fixSite, fitSet (Uint8Array or null), visible (filled here)}
+ *         siteNames, showOutliers (draw sites with data.outlier[i] set, with a red dot), selected, fixSite, fitSet (Uint8Array or null), visible (filled here)}
  * data.ranges (optional): [{start, end, color}], consecutive blocks of sites
  * drawn in one colour (one per dataset), in drawing order.
  */
@@ -238,6 +238,7 @@ export function velocityDrawer(state) {
       const vis = new Uint8Array(n), ox = k * W;
       for (let i = 0; i < n; i++) {
         if (Math.max(d.se[i], d.sn[i]) > state.maxSigma) continue;
+        if (!state.showOutliers && d.outlier && d.outlier[i]) continue;
         const px = P[2 * i] + ox, py = P[2 * i + 1];
         const tx = px + v.ve[i] * s, ty = py - v.vn[i] * s;
         if ((px > x0 && px < x1 && py > y0 && py < y1) || (tx > x0 && tx < x1 && ty > y0 && ty < y1)) vis[i] = visAll[i] = 1;
@@ -318,6 +319,17 @@ export function velocityDrawer(state) {
       ctx.strokeStyle = rg.color;
       ctx.lineWidth = 1;
       ctx.stroke();
+      // flagged outliers (drawn only when asked for): a red centre
+      if (state.showOutliers && d.outlier) {
+        ctx.beginPath();
+        for (let i = rg.start; i < rg.end; i++) {
+          if (!vis[i] || !d.outlier[i]) continue;
+          ctx.moveTo(P[2 * i] + 3.2, P[2 * i + 1]);
+          ctx.arc(P[2 * i], P[2 * i + 1], 3.2, 0, 2 * Math.PI);
+        }
+        ctx.fillStyle = '#dc2626';
+        ctx.fill();
+      }
     }
     // 4. fixed site and selected site
     const ring = (i, color, r) => {

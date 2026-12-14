@@ -274,6 +274,41 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.evaluate(() => window.__app.map.setView([-26, 134], 4, { animate: false }));
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(out, 'desktop-global-australia.png') });
+  // outliers: flagged in the data, hidden until "Show outliers" is ticked, then a red dot and a note in the popup
+  assert.equal(await page.locator('#outlierrow').isVisible(), true);
+  assert.equal(await page.locator('#outliers').isChecked(), false);
+  assert.match(await page.locator('#outliercount').textContent(), /^\(\d+ flagged, hidden\)$/);
+  const ob = () => page.evaluate(() => {
+    const g = window.__app, d = g.draw.data, i = d.site.indexOf('A561');
+    return { flag: d.outlier[i], vis: g.draw.visible[i], fast: d.outlier.findIndex((x) => x.startsWith('speed')) };
+  });
+  await page.evaluate(() => window.__app.map.setView([46.34, 3.43], 9, { animate: false }));
+  await page.waitForTimeout(300);
+  let o = await ob();
+  assert.match(o.flag, /from the median of/);
+  assert.equal(o.vis, 0, 'A561 hidden');
+  await page.locator('#outliers').check();
+  await page.waitForTimeout(400);
+  o = await ob();
+  assert.equal(o.vis, 1, 'A561 shown');
+  assert.match(await page.locator('#outliercount').textContent(), /^\(\d+ flagged\)$/);
+  await page.waitForFunction(() => /(^|&)out=1(&|$)/.test(location.hash.slice(1)));
+  const hp = await page.evaluate(() => {
+    const g = window.__app, d = g.draw.data, i = d.site.indexOf('A561');
+    const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
+    return [p.x, p.y];
+  });
+  await page.mouse.click(hp[0], hp[1]);
+  await page.locator('.pop').waitFor();
+  assert.match(await page.locator('.pop .site').textContent(), /^A561$/);
+  assert.match(await page.locator('.pop .outl').textContent(), /^Flagged as an outlier: \d+ mm\/yr from the median of/);
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(out, 'desktop-global-outlier.png') });
+  await page.evaluate(() => window.__app.map.closePopup());
+  await page.locator('#outliers').uncheck();
+  await page.waitForTimeout(400);
+  assert.equal((await ob()).vis, 0, 'A561 hidden again');
+  await page.evaluate(() => window.__app.map.setView([-26, 134], 4, { animate: false }));
   // a plate from the list, then a preset button takes over from it
   await page.selectOption('#plateselect', 'gsrm-SU');
   assert.match(await page.locator('#framenote').textContent(), /Sunda fixed \(GSRM/);

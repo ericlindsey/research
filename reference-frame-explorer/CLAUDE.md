@@ -23,7 +23,9 @@ translucent panel (bottom sheet on phones), in the style of
    se, sn [, rho]` separated by commas, semicolons, tabs or spaces; `#`/`%`
    lines are comments (a `#` inside a site name is kept); a non-numeric first
    line is a header; a header column named `source` (8th or later) is kept
-   per site and shown in the popup; bad lines are skipped and reported. Longitudes are put
+   per site and shown in the popup, and so is a column named `outlier`
+   (empty, or why the site is doubtful; the bundled global data has it);
+   bad lines are skipped and reported. Longitudes are put
    within 180° of the network's circular mean, so 0–360 data and networks
    across the antimeridian stay in one piece; a network spanning more than
    300° (global) is put in −180…180 instead. A **MIDAS file** (27 columns,
@@ -32,6 +34,16 @@ translucent panel (bottom sheet on phones), in the style of
    with σ ≥ 999 mm/yr (MIDAS's 9999.999 "no uncertainty") skipped, source
    `NGL MIDAS <first>–<last epoch>`; the same rules as
    `tools/update-midas.py`, which makes `data/midas-igs20.csv`.
+   - **Outliers** (`outlier` per site): `update-midas.py` flags sites
+     faster than 250 mm/yr, or more than max(20 mm/yr, 4 × their
+     neighbours' median scatter) from the median velocity of the up to 10
+     nearest sites within 100 km (its docstring has the details); about 1%
+     of the global data. They are kept, and hidden unless **Show outliers**
+     is ticked (`showOutliers`, hash `out=1`): the velocity layer skips them
+     when it fills `visible`, so they cannot be tapped, selected for a fit
+     or counted in view either; shown, they get a red dot and the popup
+     gives the reason. The checkbox (with the count) appears only when the
+     shown data has flags. Raw MIDAS uploads are not flagged.
    - **Datasets** (`sets` in `app.js`): the bundled ones (`BUNDLED`: key,
      label, file, data frame, colour) and uploads (`upload1`, `upload2`, …,
      ITRF2014 unless the user picks another frame in their row). Each keeps
@@ -160,7 +172,7 @@ translucent panel (bottom sheet on phones), in the style of
    `v=lat,lon,zoom`, `f` frame id, `p=lat,lon,rate` (custom frames, which
    include fits and held sites), `fix` site key, `d` bundled sets shown,
    `c` their colours (`china-00aa88`), `s` scale, `e=0`, `conf=95`, `sig`,
-   `n=1` (names), `hide=labels.borders.plates`, `w=0` (unweighted fits).
+   `n=1` (names), `out=1` (show outliers), `hide=labels.borders.plates`, `w=0` (unweighted fits).
    Unreadable values are ignored. So a reload or a shared link shows the
    same view and the bare address starts afresh; a hash pasted into the
    address bar reloads the page from it (`hashchange`). **Copy link** and
@@ -203,7 +215,8 @@ vendor/leaflet/          Leaflet 1.9.4 (BSD-2-Clause, LICENSE included)
 tools/                   convert-velocities.py, merge-default.py, build-basemap.py, update-midas.py,
                          convert-wang-shen.py
 test/unit.test.mjs       node tests (frames and fits vs NumPy fixture, GSRM plates vs the GSRM file and
-                         NGL's plate-fixed files, China data and tie, fixed-site line, plate motions, parsers,
+                         NGL's plate-fixed files, China data and tie, MIDAS outlier flags vs a brute-force
+                         check, fixed-site line, plate motions, parsers,
                          point in polygon)
 test/frames_reference.py writes test/fixtures/frames.json with NumPy (frame changes, box fits)
 test/ngl_reference.py    writes test/fixtures/ngl-plate-fixed.json from NGL's IGS20 and plate-fixed MIDAS files
@@ -214,7 +227,7 @@ test/check.mjs           browser check (Playwright), screenshots to test/out/
 ## Verifying
 
 ```
-node --test test/unit.test.mjs        # 21 tests
+node --test test/unit.test.mjs        # 23 tests
 python3 tools/merge-default.py        # only if a source table or the India pole changes
 python3 tools/update-midas.py         # refresh the global data from NGL (or give it a local midas.IGS.txt), by hand
 python3 tools/convert-wang-shen.py --fit  # rebuild the China CSV; re-check the tie after a MIDAS refresh (needs numpy)
@@ -241,7 +254,9 @@ changing its frame moves it, a raw MIDAS file is added too, and both can be
 removed; turning on the global data shows its date and six plate buttons,
 Australia fixed leaves TIDB at rest (and IISC not), a redraw of the default
 and global data at zoom 3 takes under 300 ms, a plate from the list then a
-preset button clears the list; with China on too, five shared stations agree
+preset button clears the list; A561 (flagged) is hidden, appears with
+Show outliers ticked (`out=1` in the hash) and its popup gives the reason,
+and hides again; with China on too, five shared stations agree
 with MIDAS (median under 1 mm/yr, each under 3), the LHAS popup lists both
 sets, a colour change reaches the layer and the legend lists three sets, the
 map one world east draws the data and copies 0 and 1 are drawn at zoom 2,
@@ -253,7 +268,7 @@ stays held (and at rest) through a reload, and nonsense in the hash is
 ignored; on a phone Eurasia fixed leaves WTZR at rest and the two-entry LHAS
 popup is clear of the legend and the sheet. Then look at the screenshots in
 `test/out/` (desktop India, Sunda, Myanmar-in-Sunda, fixed-site, box drag,
-fit editing, shape drawing, box fit, uploads, global Australia-fixed, three
+fit editing, shape drawing, box fit, uploads, global Australia-fixed, outlier popup, three
 datasets, shared-station popup and world copies; phone sheet, collapsed, box mode, tap fit,
 global Eurasia-fixed, shared-station popup and About). For map changes, also
 look at a zoomed-in phone view (seams, label density).

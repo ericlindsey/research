@@ -1,6 +1,6 @@
 # Reference frame explorer: plan
 
-## Status (v0.7)
+## Status (v0.8)
 
 Checked in headless Chromium at desktop and iPhone 13 sizes (see CLAUDE.md,
 Verifying). v0.7 not yet tried on a real phone. Renamed from
@@ -15,7 +15,8 @@ redirects here.
 - Datasets, shown together, each in its own colour (changeable): India,
   Himalaya, Myanmar (the default data); China, Wang & Shen (2020), 3273
   sites; Global (NGL MIDAS), a bundled copy of NGL's MIDAS IGS20
-  velocities (21 887 sites, file of 2026-12-13); and uploads (a raw MIDAS
+  velocities (21 887 sites, file of 2026-12-14, 218 flagged as outliers and
+  hidden unless "Show outliers" is ticked); and uploads (a raw MIDAS
   file too), each with its own frame and a remove button. A station in
   several sets lists every velocity in its popup.
 - Settings are in the page address (v0.7): Copy link and Reset; the bare
@@ -51,6 +52,18 @@ redirects here.
   owner chose (December 2026); no scheduled Action. After a refresh,
   re-run `tools/convert-wang-shen.py --fit` to see that the China tie
   still holds. If NGL ever adds CORS, the app could fetch the URL directly.
+- **MIDAS outliers are flagged, not dropped (v0.8).** Asked for: find the
+  sites with velocities of hundreds to thousands of mm/yr, or unlike their
+  neighbours, and add "Show outliers" (off by default). `update-midas.py`
+  writes an `outlier` column (empty, or the reason): faster than 250 mm/yr,
+  or more than max(20 mm/yr, 4 × the neighbours' median scatter) from the
+  component-wise median of the up to 10 nearest sites within 100 km (3 at
+  least). On the 2026-12-14 file: 218 of 21 887 (58 too fast: Antarctic and
+  Greenland ice, volcanoes, failed estimates of 100 m/yr; 160 unlike their
+  neighbours). The thresholds are a first guess for the owner to judge;
+  Tohoku post-seismic sites in Japan with short spans are among the
+  neighbour flags. Uploaded raw MIDAS files are not flagged (the check is
+  only in the Python tool); a JS port would do it.
 - **GSRM v2.1 poles from Kreemer's file, not the pasted table (v0.5).** The
   table given to us (Kreemer et al. 2014) is the Pacific-fixed one (PA =
   0, 0, 0). The poles relative to IGS08 are in GSRM's `poles.IGS08`
@@ -196,5 +209,5 @@ redirects here.
 - Other datasets; the MIDAS vertical velocities (they are in the file).
 - Global data at world zoom is a mass of arrows: thin them by screen cell
   (keep the smallest σ) when zoomed out, or show speed as colour?
-- MIDAS outliers (short or noisy series) draw very long arrows: a default
-  σ limit or a minimum duration for the global data?
+- Outlier thresholds (v0.8): tune after a look on the phone; flag uploaded
+  MIDAS files too (port the check to JS); a minimum series duration?

@@ -35,7 +35,7 @@ Geodetic Laboratory (NGL), estimated with MIDAS.
 
 - **Source**: `https://geodesy.unr.edu/gps_timeseries/IGS20/midas/midas.IGS.txt`,
   converted by `tools/update-midas.py`; the file's date is in the first
-  comment line (2026-12-13 for the first copy: 21 887 sites).
+  comment line (2026-12-13 for the first copy, 2026-12-14 now: 21 887 sites).
 - **Citations**: Blewitt, G., Hammond, W. C. & Kreemer, C. (2018), Harnessing
   the GPS data explosion for interdisciplinary science, *Eos* 99,
   [doi:10.1029/2018EO104623](https://doi.org/10.1029/2018EO104623); Blewitt,
@@ -46,11 +46,21 @@ Geodetic Laboratory (NGL), estimated with MIDAS.
 - **Columns**: `site, lon, lat` (degrees; longitude wrapped into −180…180
   from NGL's −360…0, both rounded to 1e-5°), `ve_mm_yr, vn_mm_yr`,
   `se_mm_yr, sn_mm_yr` (1σ), `rho` (empty: MIDAS gives no correlation),
-  `source` (`NGL MIDAS <first>–<last epoch>`, decimal years).
+  `source` (`NGL MIDAS <first>–<last epoch>`, decimal years), `outlier`
+  (empty, or why the site is flagged; see below).
 - Velocities and uncertainties are NGL's m/yr values × 1000, exactly (3
   decimals in mm/yr). The 17 stations that MIDAS gives an uncertainty of
   9999.999 m/yr (none estimated) are left out. Vertical velocities and the
   other MIDAS columns are not kept.
+- **Outliers** are flagged by `tools/update-midas.py`, not removed (the app
+  hides them unless "Show outliers" is ticked): horizontal speed over
+  250 mm/yr, or more than max(20 mm/yr, 4 × the neighbours' median scatter)
+  from the component-wise median of the up to 10 nearest sites within
+  100 km (at least 3; sites flagged for speed are not used as neighbours).
+  The 2026-12-14 copy has 218 flagged: 58 for speed (moving ice in
+  Antarctica and Greenland, volcanoes, landslides, and MIDAS's 100 m/yr
+  failures), 160 against their neighbours. The count is in the third
+  comment line; `update-midas.py --list` prints them.
 - Not kept verbatim (5.4 MB, and it changes every week); the app can read
   a raw `midas.IGS.txt` if you upload one.
 

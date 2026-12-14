@@ -331,6 +331,55 @@ test('source column and site keys', () => {
   assert.equal(parseVelocities('a 1 2 3 4 5 6').hasSource, false);
 });
 
+test('outlier column: read, and written back by the CSV export', () => {
+  const d = parseVelocities('site,lon,lat,ve,vn,se,sn,rho,source,outlier\nA,1,2,3,4,0.5,0.5,,P,\nB,5,6,3,4,0.5,0.5,,P,speed 900 mm/yr\n');
+  assert.deepEqual(d.outlier, ['', 'speed 900 mm/yr']);
+  assert.equal(d.hasOutlier, true);
+  const back = parseVelocities(toCSV(d, d, 'x'));
+  assert.deepEqual(back.outlier, d.outlier);
+  assert.deepEqual(back.source, d.source);
+  const plain = parseVelocities('a 1 2 3 4 5 6');
+  assert.equal(plain.hasOutlier, false);
+  assert.deepEqual(plain.outlier, ['']);
+});
+
+test('global data: outliers flagged by tools/update-midas.py agree with an independent brute-force check', () => {
+  const g = parseVelocities(readFileSync(new URL('../data/midas-igs20.csv', here), 'utf8'));
+  // the rules of update-midas.py (see its docstring)
+  const MAX_SPEED = 250, RADIUS = 100, NMAX = 10, NMIN = 3, FLOOR = 20, K = 4, R = 6371;
+  const n = g.n, rad = Math.PI / 180;
+  const X = new Float64Array(n), Y = new Float64Array(n), Z = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = g.lat[i] * rad, o = g.lon[i] * rad;
+    X[i] = Math.cos(a) * Math.cos(o); Y[i] = Math.cos(a) * Math.sin(o); Z[i] = Math.sin(a);
+  }
+  const speed = (i) => Math.hypot(g.ve[i], g.vn[i]);
+  const median = (xs) => { const s = [...xs].sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const flagged = (i) => {
+    if (speed(i) > MAX_SPEED) return true;
+    const cmin = Math.cos(RADIUS / R), near = [];
+    for (let j = 0; j < n; j++) {
+      if (j === i || speed(j) > MAX_SPEED) continue;
+      const c = X[i] * X[j] + Y[i] * Y[j] + Z[i] * Z[j];
+      if (c >= cmin) near.push([c, j]);
+    }
+    near.sort((p, q) => q[0] - p[0] || p[1] - q[1]);
+    const nb = near.slice(0, NMAX).map((x) => x[1]);
+    if (nb.length < NMIN) return false;
+    const me = median(nb.map((j) => g.ve[j])), mn = median(nb.map((j) => g.vn[j]));
+    const s = median(nb.map((j) => Math.hypot(g.ve[j] - me, g.vn[j] - mn)));
+    return Math.hypot(g.ve[i] - me, g.vn[i] - mn) > Math.max(FLOOR, K * s);
+  };
+  const out = [...g.outlier.keys()].filter((i) => g.outlier[i]);
+  assert.ok(out.length > 50 && out.length < 0.03 * n, `${out.length} flagged`);
+  for (let i = 0; i < n; i++) if (speed(i) > MAX_SPEED) assert.match(g.outlier[i], /^speed/, g.site[i]);
+  // every flagged site, and every 40th site, checked against the brute-force rule
+  const check = new Set(out);
+  for (let i = 0; i < n; i += 40) check.add(i);
+  for (const i of check) assert.equal(flagged(i), !!g.outlier[i], `${g.site[i]}: "${g.outlier[i]}"`);
+  for (const s of ['ALGO', 'TIDB', 'WTZR', 'IISC', 'KOKB', 'LHAS']) assert.equal(g.outlier[g.site.indexOf(s)], '', s);
+});
+
 test('CSV export round-trips through the parser', () => {
   const d = parseVelocities(csv);
   const back = parseVelocities(toCSV(d, d, 'India'));
