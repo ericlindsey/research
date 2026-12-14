@@ -174,3 +174,4 @@ details.adv[open] summary::before { content: "▾ "; }
   .pop .pbtns { display: flex; gap: 6px; }
   .pop .pbtns button { flex: 1 1 0; margin-top: 0; padding: 8px 4px; }
 }
+#linkmsg { word-break: break-all; }

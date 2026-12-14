@@ -317,7 +317,28 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.evaluate(() => window.__app.map.setView([33, 100], 4.5, { animate: false }));
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(out, 'desktop-three-datasets.png') });
-  // the datasets shown and their colours are remembered
+  // the map repeats east and west, and so do the data, taps and popups
+  await page.evaluate(() => { window.__app.map.closePopup(); window.__app.map.setView([20, 180], 2, { animate: false }); });
+  await page.waitForTimeout(1500);
+  const copies = await page.evaluate(() => window.__app.draw.copies);
+  assert.ok(copies.includes(0) && copies.includes(1), `copies of the world drawn: ${copies}`);
+  await page.screenshot({ path: join(out, 'desktop-world-copies.png') });
+  const ip = await page.evaluate(() => {
+    const g = window.__app, d = g.draw.data;
+    let i = 0; while (!(d.site[i] === 'IISC' && d.tag[i] === 'default')) i++;
+    g.map.setView([d.lat[i], d.lon[i] + 360], 7, { animate: false });
+    const p = g.map.latLngToContainerPoint([d.lat[i], d.lon[i] + 360]);
+    return [p.x, p.y];
+  });
+  await page.waitForTimeout(300);
+  assert.ok(await page.evaluate(() => window.__app.draw.visible.reduce((a, b) => a + b, 0)) > 10, 'sites drawn one world east');
+  await page.mouse.click(ip[0], ip[1]);
+  await page.locator('.pop').waitFor();
+  assert.match(await page.locator('.pop').textContent(), /IISC/);
+  await page.waitForTimeout(400);
+  assert.ok(await page.evaluate(() => window.__app.map.getCenter().lng) > 300, 'the popup opens on the copy tapped');
+  await page.keyboard.press('Escape');
+  // the settings are in the address: a reload keeps the datasets and colours
   await page.reload();
   await page.waitForFunction(() => window.__app?.draw.data?.ranges?.length === 3);
   assert.equal(await page.locator('.setrow[data-key="china"] .scolor').inputValue(), '#00aa88');
@@ -325,6 +346,46 @@ const vel = (page, site) => page.evaluate((s) => {
   await page.locator('.setrow[data-key="china"] .son').uncheck();
   await page.waitForFunction(() => window.__app.draw.data.n === 918);
   assert.equal(await page.locator('#frameseg button.plate').count(), 0);
+  // a link holds the settings, and the bare address starts afresh
+  await page.getByRole('button', { name: 'Myanmar' }).click();
+  await page.locator('#ellipses').uncheck();
+  await page.locator('.setrow[data-key="china"] .son').check();
+  await page.waitForFunction(() => window.__app.draw.data.ranges.length === 2);
+  await page.locator('#copylink').click();
+  await page.waitForTimeout(400);
+  const link = await page.evaluate(() => location.href);
+  assert.match(link, /#v=[-0-9.]+,[-0-9.]+,[0-9.]+&f=myanmar&d=default\.china&c=china-00aa88&e=0$/);
+  assert.match(await page.locator('#linkmsg').textContent(), /^(Link copied\.|Copy this link: .*#v=)/);
+  await page.locator('#reset').click();
+  await page.waitForFunction(() => window.__app?.draw.data?.n === 918 && window.__app.draw.data.ranges.length === 1);
+  assert.equal(await page.evaluate(() => location.hash), '');
+  assert.deepEqual(await page.evaluate(() => [window.__app.settings.frame, window.__app.settings.ellipses]), ['india', true]);
+  assert.equal(await page.evaluate(() => localStorage.length), 0, 'nothing kept in localStorage');
+  await page.goto(link); // only the hash changes: the page starts again from it
+  await page.waitForFunction(() => window.__app?.draw.data?.ranges?.length === 2);
+  assert.deepEqual(await page.evaluate(() => [window.__app.settings.frame, window.__app.settings.ellipses, window.__app.sets.find((x) => x.key === 'china').color]),
+    ['myanmar', false, '#00aa88']);
+  // a held site and a custom pole survive the link too
+  const held = await page.evaluate(() => {
+    const g = window.__app, d = g.draw.data;
+    let i = 0; while (!(d.site[i] === 'KANI' && d.tag[i] === 'default')) i++;
+    g.settings.fixSite = `default:KANI@${d.lon[i].toFixed(4)},${d.lat[i].toFixed(4)}`; g.settings.frame = 'custom'; g.update();
+    return g.settings.fixSite;
+  });
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.waitForFunction(() => window.__app?.draw.data?.ranges?.length === 2);
+  assert.equal(await page.evaluate(() => window.__app.settings.fixSite), held);
+  const kani = await page.evaluate(() => {
+    const g = window.__app, d = g.draw.data;
+    let i = 0; while (!(d.site[i] === 'KANI' && d.tag[i] === 'default')) i++;
+    return Math.hypot(g.draw.vel.ve[i], g.draw.vel.vn[i]);
+  });
+  assert.ok(kani < 1e-6, `KANI moves ${kani} mm/yr after a reload`);
+  // nonsense in the hash is ignored
+  await page.goto(url + '#f=nope&s=abc&v=1,2&c=china-red&sig=-3');
+  await page.waitForFunction(() => window.__app?.draw.data?.n === 918);
+  assert.deepEqual(await page.evaluate(() => [window.__app.settings.frame, window.__app.settings.scale, window.__app.settings.maxSigma]), ['india', 2, 10]);
   await ctx.close();
 }
 

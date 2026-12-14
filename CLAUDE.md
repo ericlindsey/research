@@ -48,8 +48,9 @@ app lives in its own top-level folder and is fully self-contained, as in the
   made or changed, update the file in the same commit as the code.
 - **No copyrighted assets.** Icons, images and text are made by us or generated in
   code; map data is open data with its attribution shown.
-- **Privacy.** Uploaded files and settings stay on the device (memory or
-  localStorage); send to a service only what it needs to answer (e.g. a map tile).
+- **Privacy.** Uploaded files and settings stay on the device (memory,
+  localStorage, or the URL's `#hash`, which browsers do not send to the
+  server); send to a service only what it needs to answer (e.g. a map tile).
 
 ## Running an app locally
 

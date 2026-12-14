@@ -1,11 +1,11 @@
 # Reference frame explorer: plan
 
-## Status (v0.6)
+## Status (v0.7)
 
 Checked in headless Chromium at desktop and iPhone 13 sizes (see CLAUDE.md,
-Verifying). Not yet tried on a real phone. Renamed from
+Verifying). v0.7 not yet tried on a real phone. Renamed from
 "GNSS velocities" (`gnss-velocities/`) in v0.6; the old folder now only
-redirects here, and saved settings carry over.
+redirects here.
 
 - Default data: Panda & Lindsey (2024) plus the Myanmar velocities of
   Lindsey et al. (2023), 918 sites, India-fixed; the popup names the source.
@@ -16,9 +16,12 @@ redirects here, and saved settings carry over.
   Himalaya, Myanmar (the default data); China, Wang & Shen (2020), 3273
   sites; Global (NGL MIDAS), a bundled copy of NGL's MIDAS IGS20
   velocities (21 887 sites, file of 2026-12-13); and uploads (a raw MIDAS
-  file too), each with its own frame and a remove button. Which bundled
-  sets are on, and their colours, are remembered. A station in several
-  sets lists every velocity in its popup.
+  file too), each with its own frame and a remove button. A station in
+  several sets lists every velocity in its popup.
+- Settings are in the page address (v0.7): Copy link and Reset; the bare
+  address starts with the defaults.
+- The data and basemap repeat on every copy of the world, as the tiles do
+  (v0.7).
 - With the global data on, buttons for Eurasia, N. America, Pacific,
   S. America, Australia and Africa (GSRM v2.1) join the presets.
 - Fit a frame to sites you choose (weighted or not), with the pole's 1σ,
@@ -91,6 +94,18 @@ redirects here, and saved settings carry over.
 - **Plate buttons with the global data (v0.6)**: Eurasia, N. America,
   Pacific, S. America, Australia, Africa; shown only while the global data
   is on, as asked, so the default India-centred view keeps its short row.
+- **Settings in the URL, not localStorage (v0.7).** Asked for: the page
+  should open fresh instead of with whatever was changed last (a forgotten
+  σ limit had hidden sites), and a long URL should carry the settings. The
+  hash holds only what differs from the defaults, rewritten in place as
+  things change, so a reload keeps the view and the bare address resets.
+  Not in it: uploads (too big) and the fit's site list (the fit's pole is).
+  The hash is never sent to a server, so the privacy rule still holds.
+- **World copies (v0.7).** Panning more than 180° east or west showed the
+  repeated tiles without data. The overlays now draw once per copy in view
+  rather than using Leaflet's `worldCopyJump` (which snaps the view back to
+  −180…180), as that would still leave one side empty at zoom 2 on a wide
+  screen and break networks parsed east of 180°.
 - MIDAS lines with σ = 9999.999 m/yr (no uncertainty; 17 of 21 904) are
   left out, as their ellipses would cover the map.
 
@@ -157,7 +172,6 @@ redirects here, and saved settings carry over.
 - A custom pole for the *data* frame of uploads (now presets only).
 - Read uploads by header names (e.g. Lindsey's `Lon,Lat,Ve,Vn,Vu,Se,Sn,Su,Name`),
   not only by column order.
-- Share a view by URL (frame, pole, fixed site, map view in the hash).
 - Show the Euler pole (and its error ellipse after a fit) on the map.
 - Fitting: fit with a site held fixed (constrained least squares); let
   pinch-zoom work while drawing a box or shape on phones; per-site residuals

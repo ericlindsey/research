@@ -115,6 +115,12 @@ translucent panel (bottom sheet on phones), in the style of
      tips, haloed arrows and stations (white with a coloured ring), then
      the fixed (blue ring), fitted (green rings) and selected (orange ring)
      sites, and site names.
+     Leaflet repeats the tiles east and west, but an overlay is drawn where
+     it projects, so both layers draw once per copy of the world in view
+     (`worldCopies`: shifted by k·W pixels, W the width of the world at the
+     zoom, i.e. k·360°); `draw.copies` and `draw.worldW` record them for
+     `hitTest` (which returns `{i, k}`; the popup opens on copy k) and the
+     box/shape selection. `draw.visible` is any copy.
      Arrow length is in screen pixels (`scale` px per mm/yr), not map units.
      Only sites in view are drawn. Two Chromium slow paths are avoided, which
      made 12 000 arrows take a second: arrowheads end with a `lineTo` back to
@@ -144,11 +150,22 @@ translucent panel (bottom sheet on phones), in the style of
    - Legend (a Leaflet control): a round-valued arrow, ellipse confidence,
      the colours of the shown sets (when there are two or more) and the frame. Phones: legend and scale top-left, attribution top-right,
      no zoom buttons (pinch).
-4. **Settings** are saved in localStorage (`reference-frame-explorer/settings/v1`;
-   read from the old `gnss-velocities/settings/v1` if missing),
-   including the map view and, per bundled set, whether it is shown and its
-   colour (`sets`: {key: {on, color}}; the v0.5 `data: 'global'` is read as
-   global on, default off). Uploaded data is not saved.
+4. **Settings live in the URL's hash** (`readHash`, `hashOf`, `save` in
+   `app.js`), not in localStorage (used until v0.6; the old keys are removed
+   on load). The page starts from `DEFAULTS` plus what the hash says; every
+   change rewrites the hash with `history.replaceState` (300 ms debounce, no
+   history entries), holding only what differs from the defaults:
+   `v=lat,lon,zoom`, `f` frame id, `p=lat,lon,rate` (custom frames, which
+   include fits and held sites), `fix` site key, `d` bundled sets shown,
+   `c` their colours (`china-00aa88`), `s` scale, `e=0`, `conf=95`, `sig`,
+   `n=1` (names), `hide=labels.borders.plates`, `w=0` (unweighted fits).
+   Unreadable values are ignored. So a reload or a shared link shows the
+   same view and the bare address starts afresh; a hash pasted into the
+   address bar reloads the page from it (`hashchange`). **Copy link** and
+   **Reset** are in the panel. Uploads and the fit's site selection are not
+   in the link (a fit is kept as its pole). The scale is written only when it
+   differs from the device's default, so a phone opening a desktop link gets
+   the phone scale.
 
 ## Services
 
@@ -215,7 +232,7 @@ popup), weighting refits, a drawn triangle selects the sites an independent
 point-in-polygon test finds, tapping one site holds it fixed and a second
 fits a rotation, on a phone tapping three sites fits them with the banner
 clear of the legend and panel, a site named twice
-(CHAU) can be fixed without fixing its namesake (and an untagged old key still
+(CHAU) can be fixed without fixing its namesake (and an untagged key still
 works), the CSV download has every site with its source, an upload with a
 header, correlations and a bad line is added beside the default data and
 changing its frame moves it, a raw MIDAS file is added too, and both can be
@@ -225,12 +242,17 @@ and global data at zoom 3 takes under 300 ms, a plate from the list then a
 preset button clears the list; with China on too, five shared stations agree
 with MIDAS (median under 1 mm/yr, each under 3), the LHAS popup lists both
 sets, a colour change reaches the layer and the legend lists three sets, the
-sets and colours survive a reload, turning global off removes the plate
-buttons; on a phone Eurasia fixed leaves WTZR at rest and the two-entry LHAS
+map one world east draws the data and copies 0 and 1 are drawn at zoom 2,
+tapping IISC there opens its popup on that copy, the sets and colours survive
+a reload, turning global off removes the plate buttons; Copy link gives a hash
+with only the changed settings, Reset starts from the defaults with nothing in
+localStorage, the link restores frame, ellipses, sets and colour, a held site
+stays held (and at rest) through a reload, and nonsense in the hash is
+ignored; on a phone Eurasia fixed leaves WTZR at rest and the two-entry LHAS
 popup is clear of the legend and the sheet. Then look at the screenshots in
 `test/out/` (desktop India, Sunda, Myanmar-in-Sunda, fixed-site, box drag,
 fit editing, shape drawing, box fit, uploads, global Australia-fixed, three
-datasets and shared-station popup; phone sheet, collapsed, box mode, tap fit,
+datasets, shared-station popup and world copies; phone sheet, collapsed, box mode, tap fit,
 global Eurasia-fixed, shared-station popup and About). For map changes, also
 look at a zoomed-in phone view (seams, label density).
 

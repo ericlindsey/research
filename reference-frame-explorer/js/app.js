@@ -24,14 +24,12 @@ const UPLOAD_COLORS = ['#7c3aed', '#047857', '#be185d', '#a16207'];
 const QUICK_PLATES = [['gsrm-EU', 'Eurasia'], ['gsrm-NA', 'N. America'], ['gsrm-PA', 'Pacific'],
   ['gsrm-SA', 'S. America'], ['gsrm-AU', 'Australia'], ['gsrm-AF', 'Africa']];
 const ZERO = [0, 0, 0];      // the combined data are held in ITRF2014
-const STORE = 'reference-frame-explorer/settings/v1';
-const OLD_STORE = 'gnss-velocities/settings/v1'; // the app's name until v0.6
 const PHONE = window.matchMedia('(max-width: 640px)').matches;
 const $ = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------------ state
 
-const settings = Object.assign({
+const DEFAULTS = {
   frame: 'india',            // preset or plate id, or 'custom'
   sets: {},                  // bundled datasets: {key: {on, color}}
   pole: { lat: 50.82, lon: 9.28, rate: 0.538 },
@@ -46,14 +44,73 @@ const settings = Object.assign({
   borders: true,
   plates: true,
   view: null,                // {lat, lon, zoom}
-}, load());
-if (!preset(settings.frame) && settings.frame !== 'custom') settings.frame = 'india';
-if (settings.data) {         // v0.5 showed one bundled dataset: 'default' or 'global'
-  if (settings.data === 'global') settings.sets = { default: { on: false }, global: { on: true } };
-  delete settings.data;
+};
+for (const b of BUNDLED) DEFAULTS.sets[b.key] = { on: b.key === 'default', color: b.color };
+// The page starts from the defaults; the settings that differ are kept in the
+// URL's hash (readHash / writeHash below), so a reload or a shared link shows
+// the same view, and the bare address starts afresh. Uploads are not in it.
+// ------------------------------------------------------------------ settings in the URL
+//
+// #v=lat,lon,zoom&f=frame&p=lat,lon,rate&fix=siteKey&d=default.china&c=china-c2410c
+//  &s=scale&e=0&conf=95&sig=2&n=1&hide=labels.borders.plates&w=0
+// Only what differs from DEFAULTS is written; anything unreadable is ignored.
+
+const HIDE = ['labels', 'borders', 'plates'];
+const num = (x, lo, hi) => { const v = Number(x); return x !== '' && Number.isFinite(v) && v >= lo && v <= hi ? v : null; };
+const nums = (x, n) => { const a = (x || '').split(',').map(Number); return a.length === n && a.every(Number.isFinite) ? a : null; };
+const trim = (x, n) => String(+x.toFixed(n));
+
+function readHash(hash) {
+  const st = structuredClone(DEFAULTS);
+  const q = new URLSearchParams(hash.replace(/^#/, ''));
+  const v = nums(q.get('v'), 3);
+  if (v && Math.abs(v[0]) <= 85 && v[2] >= 2 && v[2] <= 15) st.view = { lat: v[0], lon: v[1], zoom: v[2] };
+  const f = q.get('f');
+  if (f === 'custom' || PRESETS.some((x) => x.id === f) || PLATES.some((x) => x.id === f)) st.frame = f;
+  const p = nums(q.get('p'), 3);
+  if (p) st.pole = { lat: p[0], lon: p[1], rate: p[2] };
+  else if (st.frame !== 'custom') { const pr = preset(st.frame); st.pole = { lat: pr.lat, lon: pr.lon, rate: pr.rate }; }
+  if (q.get('fix')) st.fixSite = q.get('fix');
+  if (q.has('d')) {
+    const on = q.get('d').split('.');
+    for (const b of BUNDLED) st.sets[b.key].on = on.includes(b.key);
+  }
+  for (const kc of (q.get('c') || '').split('.')) {
+    const [k, c] = kc.split('-');
+    if (st.sets[k] && /^[0-9a-f]{6}$/i.test(c || '')) st.sets[k].color = '#' + c.toLowerCase();
+  }
+  const sc = num(q.get('s'), 0.05, 50); if (sc != null) st.scale = sc;
+  if (q.get('e') === '0') st.ellipses = false;
+  if (q.get('conf') === '95') st.conf = '95';
+  const sg = num(q.get('sig'), 0.1, 10); if (sg != null) st.maxSigma = sg;
+  if (q.get('n') === '1') st.siteNames = true;
+  for (const h of (q.get('hide') || '').split('.')) if (HIDE.includes(h)) st[h] = false;
+  if (q.get('w') === '0') st.fitWeighted = false;
+  return st;
 }
-for (const b of BUNDLED) settings.sets[b.key] = { on: b.key === 'default', color: b.color, ...settings.sets[b.key] };
-delete settings.trans;       // v0.2 had a translation; it is not a frame change
+
+function hashOf(st) {
+  const q = new URLSearchParams();
+  if (st.view) q.set('v', [trim(st.view.lat, 4), trim(st.view.lon, 4), trim(st.view.zoom, 2)].join(','));
+  if (st.frame !== DEFAULTS.frame) q.set('f', st.frame);
+  if (st.frame === 'custom') q.set('p', [trim(st.pole.lat, 4), trim(st.pole.lon, 4), trim(st.pole.rate, 5)].join(','));
+  if (st.fixSite != null) q.set('fix', st.fixSite);
+  const on = BUNDLED.filter((b) => st.sets[b.key].on).map((b) => b.key);
+  if (on.join() !== 'default') q.set('d', on.join('.'));
+  const cols = BUNDLED.filter((b) => st.sets[b.key].color !== b.color).map((b) => `${b.key}-${st.sets[b.key].color.slice(1)}`);
+  if (cols.length) q.set('c', cols.join('.'));
+  if (st.scale !== DEFAULTS.scale) q.set('s', trim(st.scale, 3));
+  if (!st.ellipses) q.set('e', '0');
+  if (st.conf !== '1') q.set('conf', st.conf);
+  if (st.maxSigma < 10) q.set('sig', trim(st.maxSigma, 2));
+  if (st.siteNames) q.set('n', '1');
+  const hide = HIDE.filter((h) => !st[h]);
+  if (hide.length) q.set('hide', hide.join('.'));
+  if (!st.fitWeighted) q.set('w', '0');
+  return q.toString().replace(/%2C/g, ',').replace(/%40/g, '@').replace(/%3A/g, ':');
+}
+
+const settings = readHash(location.hash);
 
 const draw = {               // what the velocity layer reads
   data: null, vel: null, scale: settings.scale, ellipses: settings.ellipses, conf: settings.conf,
@@ -65,16 +122,33 @@ const sets = BUNDLED.map((b) => ({ ...b, ...settings.sets[b.key], raw: null, loa
 let uploads = 0;
 let factors = null;
 
-function load() {
-  try { return JSON.parse(localStorage.getItem(STORE) || localStorage.getItem(OLD_STORE)) || {}; } catch { return {}; }
-}
 let saveTimer = 0;
+/** Write the settings into the URL (without a new history entry). */
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* private mode */ }
-  }, 300);
+  saveTimer = setTimeout(writeHash, 300);
 }
+function writeHash() {
+  clearTimeout(saveTimer);
+  const h = hashOf(settings);
+  history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
+}
+
+async function copyLink() {
+  writeHash();
+  const url = location.href, msg = $('linkmsg');
+  const extra = sets.some((s) => !s.bundled && s.on) ? ' Uploaded data is not in it.' : '';
+  try {
+    await navigator.clipboard.writeText(url);
+    msg.textContent = 'Link copied.' + extra;
+  } catch {
+    msg.textContent = `Copy this link: ${url}${extra}`; // no clipboard access (e.g. not https)
+  }
+}
+// a hash typed or pasted into the address bar: start again from it
+window.addEventListener('hashchange', () => location.reload());
+// settings were kept in localStorage until v0.6: forget them
+try { localStorage.removeItem('reference-frame-explorer/settings/v1'); localStorage.removeItem('gnss-velocities/settings/v1'); } catch { /* private mode */ }
 
 // ------------------------------------------------------------------ map
 
@@ -369,7 +443,8 @@ function endDraw(poly) {
   for (let i = 0; i < d.n; i++) {
     if (!draw.visible || !draw.visible[i]) continue; // hidden by the sigma filter or off screen
     const p = map.latLngToContainerPoint([d.lat[i], d.lon[i]]);
-    if (pointInPolygon(p.x, p.y, poly)) idx.push(i);
+    // on any copy of the world drawn (the map repeats east and west)
+    if ((draw.copies || [0]).some((k) => pointInPolygon(p.x + k * (draw.worldW || 0), p.y, poly))) idx.push(i);
   }
   fitSites(idx);
 }
@@ -637,6 +712,8 @@ function buildControls() {
     panel.classList.toggle('show-about');
     panel.scrollTop = 0;
   });
+  $('copylink').addEventListener('click', copyLink);
+  $('reset').addEventListener('click', () => { clearTimeout(saveTimer); location.assign(location.pathname + location.search); });
   $('aboutback').addEventListener('click', (e) => { e.preventDefault(); panel.classList.remove('show-about'); });
   $('poledetails').open = !PHONE || settings.frame === 'custom';
   // keep map gestures from starting on the panel
@@ -717,7 +794,8 @@ function refreshLegend() {
 
 let popup = null;
 map.on('click', (e) => {
-  const i = hitTest(draw, map.latLngToLayerPoint(e.latlng), PHONE ? 26 : 18);
+  const hit = hitTest(draw, map.latLngToLayerPoint(e.latlng), PHONE ? 26 : 18);
+  const i = hit ? hit.i : null;
   if (editing) { if (i != null) toggleSite(i); return; } // taps choose sites for the fit
   draw.selected = i;
   velLayer.redraw();
@@ -730,7 +808,7 @@ map.on('click', (e) => {
   const sheet = $('panel').getBoundingClientRect(), mapBottom = map.getContainer().getBoundingClientRect().bottom;
   const padBottom = PHONE ? Math.max(20, mapBottom - sheet.top + 10) : 10;
   popup = L.popup({ autoPanPaddingTopLeft: [10, padTop], autoPanPaddingBottomRight: [10, padBottom], maxWidth: 260 })
-    .setLatLng([draw.data.lat[i], draw.data.lon[i]])
+    .setLatLng([draw.data.lat[i], draw.data.lon[i] + 360 * hit.k]) // on the copy of the world tapped
     .setContent(popupContent(i))
     .openOn(map);
   popup.on('remove', () => { if (draw.selected === i) { draw.selected = null; velLayer.redraw(); } });
