@@ -228,6 +228,40 @@ const vel = (page, site) => page.evaluate((s) => {
   assert.match(text.split('\n')[1], /^site,lon,lat/);
   assert.equal(text.trim().split('\n').length, 920);
   assert.match(text, /\nSATG,.*,Lindsey et al\. \(2023\)\n/);
+  // SVG export: the arrows in view, in each projection, with a graticule
+  await page.evaluate(() => window.__app.map.setView([21, 95.5], 6, { animate: false }));
+  await page.waitForTimeout(500);
+  const expect = await page.evaluate(() => {
+    const g = window.__app, d = g.draw.data, b = g.map.getBounds();
+    let c = 0;
+    for (let i = 0; i < d.n; i++) if (g.draw.visible[i] && b.contains([d.lat[i], d.lon[i]])) c++;
+    return c;
+  });
+  for (const pid of ['plate', 'merc', 'utm', 'lcc']) {
+    await page.locator('#svgproj').selectOption(pid);
+    const [sd] = await Promise.all([page.waitForEvent('download'), page.locator('#svgdl').click()]);
+    const svg = await (await sd.createReadStream()).toArray().then((b) => Buffer.concat(b).toString());
+    assert.match(sd.suggestedFilename(), pid === 'utm' ? /_utm46N\.svg$/ : new RegExp(`_${pid}\\.svg$`));
+    await writeFile(join(out, `export-${pid}.svg`), svg);
+    const nArrows = (svg.match(/<g id="(?!scale")[^"]+"><path fill="none"/g) || []).length;
+    const nSta = (svg.match(/<circle /g) || []).length;
+    assert.ok(expect > 50 && nSta === expect && nArrows > expect - 5, `SVG ${pid}: ${nSta} stations, ${nArrows} arrows, ${expect} in view`);
+    for (const gid of ['graticule', 'graticule_labels', 'arrows', 'stations', 'arrows_default']) assert.match(svg, new RegExp(`<g id="${gid}"`));
+    assert.match(svg, />95°E</);
+    assert.match(svg, /holding SATG fixed/); // the frame as shown
+    // render it as an image would be: no parse errors, and a screenshot to look at
+    const sp = await ctx.newPage();
+    const parsed = await sp.evaluate((text) => {
+      const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+      if (doc.querySelector('parsererror')) return -1;
+      document.body.style.cssText = 'margin:0;background:#fff';
+      document.body.appendChild(document.importNode(doc.documentElement, true));
+      return doc.querySelectorAll('#arrows_default > g').length;
+    }, svg);
+    assert.equal(parsed, nArrows, `SVG ${pid} parses as XML with every arrow`);
+    if (pid === 'plate' || pid === 'utm') await sp.screenshot({ path: join(out, `desktop-svg-${pid}.png`), fullPage: true });
+    await sp.close();
+  }
   // upload (with correlations): a dataset of its own, shown with the default data
   const csv = 'site lon lat ve vn se sn rho\nAAA 100 10 10 20 2 1 0.8\nBBB 102 12 -5 3 1 1 0\nbad line\n';
   await writeFile(join(out, 'upload.txt'), csv);

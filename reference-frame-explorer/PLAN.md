@@ -1,6 +1,6 @@
 # Reference frame explorer: plan
 
-## Status (v0.8)
+## Status (v0.9)
 
 Checked in headless Chromium at desktop and iPhone 13 sizes (see CLAUDE.md,
 Verifying). v0.7 not yet tried on a real phone. Renamed from
@@ -39,8 +39,23 @@ redirects here.
   borders and place names; PB2002 plate boundaries; each can be turned off.
 - Upload a CSV/text file (same columns, optional correlation), choose its
   frame; download the shown velocities in the current frame as CSV.
+- Download the arrows in view as an SVG with a labelled graticule, in Plate
+  Carrée, Web Mercator, UTM or a Lambert conformal conic (v0.9).
 
 ## Decisions
+
+- **SVG export for overlay in Illustrator (v0.9).** Asked for (a geologist's
+  request): the arrows on screen and a graticule only, "in WGS84" so the file
+  can be scaled onto a map; then a choice of common projections. Plan agreed
+  with the owner: what is drawn now (frame, filter, view, colours), named
+  groups per layer and dataset, arrows at their screen length in true
+  azimuth (as GMT `psvelo`), a scale arrow, and the PROJ string and page
+  mapping in the file's description. Projections: Plate Carrée, Web
+  Mercator, UTM (zone of the view centre), Lambert conformal conic
+  (parallels from the view). Checked against PROJ (pyproj fixture) to 1 mm
+  and 1e-4° of convergence. Open: whether to clip arrows at the neatline,
+  add other projections (Albers, polar stereographic), or let the user set
+  the UTM zone or conic parallels.
 
 - **Global data is a bundled copy, not fetched live (v0.5).** Asked for: load
   `midas.IGS.txt` from geodesy.unr.edu dynamically. NGL's server sends no
