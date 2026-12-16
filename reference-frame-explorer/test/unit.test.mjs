@@ -399,3 +399,76 @@ test('point in polygon (drawn selection shapes)', async () => {
   assert.ok(!pointInPolygon(5, 8, c));
   assert.ok(pointInPolygon(9, 8, c));
 });
+
+// ---------------------------------------------------------------- SVG export
+import { makeProjection, buildSVG, graticuleStep } from '../js/svg.js';
+
+const projFix = JSON.parse(readFileSync(new URL('fixtures/projections.json', here)));
+
+test('SVG projections match PROJ (pyproj fixture): coordinates to 1 mm, grid convergence to 1e-4°', () => {
+  for (const [name, v] of Object.entries(projFix)) {
+    for (const [pid, f] of Object.entries(v.proj)) {
+      const p = makeProjection(pid, v.view);
+      assert.equal(p.proj, f.proj, `${name} ${pid}: PROJ string`);
+      for (let j = 0; j < v.lon.length; j++) {
+        const [x, y] = p.forward(v.lon[j], v.lat[j]);
+        // Web Mercator stays continuous east of 180° (PROJ wraps it): compare modulo the world's width
+        const wrap = pid === 'merc' ? 2 * Math.PI * 6378137 * Math.round((x - f.x[j]) / (2 * Math.PI * 6378137)) : 0;
+        assert.ok(Math.abs(x - wrap - f.x[j]) < 1e-3 && Math.abs(y - f.y[j]) < 1e-3,
+          `${name} ${pid} at ${v.lon[j]},${v.lat[j]}: ${x},${y} vs ${f.x[j]},${f.y[j]}`);
+        // direction of true north on the grid, clockwise from grid north = −(PROJ's meridian convergence)
+        const h = 1e-5, q = p.forward(v.lon[j], v.lat[j] + h);
+        const az = (Math.atan2(q[0] - x, q[1] - y) * 180) / Math.PI;
+        assert.ok(Math.abs(az + f.convergence[j]) < 1e-4, `${name} ${pid} convergence ${az} vs ${f.convergence[j]}`);
+      }
+    }
+  }
+  // Plate Carrée is lon/lat itself; a Lambert conic centred on the equator is refused
+  assert.deepEqual(makeProjection('plate', { west: 0, east: 10, south: 0, north: 10 }).forward(5, 6), [5, 6]);
+  assert.throws(() => makeProjection('lcc', { west: 0, east: 10, south: -10, north: 10 }), /equator/);
+});
+
+test('graticule step: at most 7 lines, round values', () => {
+  assert.equal(graticuleStep(14), 2);
+  assert.equal(graticuleStep(20), 5);
+  assert.equal(graticuleStep(3), 0.5);
+  assert.equal(graticuleStep(360), 90);
+});
+
+test('SVG export: sites in the view, at their projected place, arrows in true azimuth', () => {
+  const data = { n: 4, site: ['AAA', 'BBB', 'AAA', '1CC'], lon: [95, 100, 120, -170], lat: [20, 25, 20, -15],
+    se: [1, 1, 1, 1], sn: [2, 1, 1, 1], rho: [0, 0, 0, 0], outlier: null,
+    ranges: [{ start: 0, end: 4, color: '#123456', set: { key: 'default', label: 'Test <set>' } }] };
+  const vel = { ve: [10, 0, 5, 3], vn: [0, 20, 5, 4] };
+  const visible = new Uint8Array([1, 1, 1, 1]);
+  const base = { data, vel, visible, width: 600, scale: 2, conf: 1, confLabel: '1σ', ellipses: true, scaleValue: 20,
+    frameLabel: 'Sunda fixed', title: 'GNSS velocities', date: '2026-12-16' };
+  // the view: 88–102 E, 10–30 N, and 170–200 E for the copy across the antimeridian
+  const r = buildSVG({ ...base, view: { west: 88, east: 102, south: 10, north: 30 }, projection: 'utm' });
+  assert.equal(r.count, 2, 'only the two sites in view');
+  assert.match(r.svg, /<g id="graticule"/);
+  assert.match(r.svg, /<g id="arrows_default" data-label="Test &lt;set&gt;"/);
+  assert.match(r.svg, /<g id="ellipses"/);
+  assert.match(r.svg, /PROJ: \+proj=utm \+zone=46 /);
+  // station of AAA where the fixture-checked projection puts it
+  const pr = makeProjection('utm', { west: 88, east: 102, south: 10, north: 30 }), pg = r.page;
+  const [x, y] = pr.forward(95, 20);
+  const cx = pg.left + (x - pg.xmin) * pg.k, cy = pg.top + (pg.ymax - y) * pg.k;
+  const m = r.svg.match(/<circle id="sta_AAA" cx="([\d.]+)" cy="([\d.]+)"/);
+  assert.ok(Math.abs(+m[1] - cx) < 0.01 && Math.abs(+m[2] - cy) < 0.01, `AAA at ${m[1]},${m[2]} vs ${cx},${cy}`);
+  // BBB moves 20 mm/yr north: its arrow tip is 40 pt away, along true north (grid north turned by −convergence)
+  const g = r.svg.match(/<g id="BBB"><path fill="none" d="M([\d.]+) ([\d.]+)L[^"]*"\/><path stroke="none" d="M([\d.]+) ([\d.]+)L/);
+  const dx = +g[3] - +g[1], dy = +g[4] - +g[2];
+  assert.ok(Math.abs(Math.hypot(dx, dy) - 40) < 0.02, `arrow length ${Math.hypot(dx, dy)}`);
+  const q = pr.forward(100, 25.0001), p0 = pr.forward(100, 25);
+  const north = Math.atan2(q[0] - p0[0], q[1] - p0[1]);
+  assert.ok(Math.abs(Math.atan2(dx, -dy) - north) < 1e-3, 'arrow along true north');
+  // Plate Carrée across the antimeridian: the site at −170 is drawn at 190 E; ids are unique and valid
+  const r2 = buildSVG({ ...base, view: { west: 170, east: 200, south: -30, north: 0 }, projection: 'plate' });
+  assert.equal(r2.count, 1);
+  assert.match(r2.svg, /<g id="_1CC">/);
+  assert.match(r2.svg, />170°W</, 'labels wrap to ±180');
+  const r3 = buildSVG({ ...base, view: { west: 80, east: 130, south: 0, north: 40 }, projection: 'merc' });
+  assert.equal(r3.count, 3);
+  assert.match(r3.svg, /<g id="AAA">.*\n<g id="BBB">.*\n<g id="AAA_2">/, 'a repeated name gets a unique id');
+});

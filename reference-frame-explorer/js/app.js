@@ -5,6 +5,7 @@ import { PRESETS, PLATES, preset, poleToVector, vectorToPole, poleSigmas, siteFa
   fixedLine, projectOnLine, solveOnLine } from './frames.js';
 import { parseVelocities, toCSV, siteKey } from './data.js';
 import { hillshadeLayer } from './hillshade.js';
+import { PROJECTIONS, buildSVG } from './svg.js';
 import { CanvasOverlay, basemapDrawer, velocityDrawer, hitTest, pointInPolygon, CONFIDENCE } from './layers.js';
 
 // Bundled datasets, in the order the Data list shows them. Each can be shown
@@ -702,6 +703,8 @@ function buildControls() {
   $('upload').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', onFile);
   $('download').addEventListener('click', download);
+  for (const p of PROJECTIONS) $('svgproj').add(new Option(p.label, p.id));
+  $('svgdl').addEventListener('click', downloadSVG);
 
   // panel
   const panel = $('panel');
@@ -1014,6 +1017,43 @@ function download() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function saveFile(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** The arrows in view as an SVG, in the projection chosen, with a graticule (js/svg.js). */
+function downloadSVG() {
+  if (!draw.data || !draw.visible) return;
+  const msg = $('datamsg');
+  const b = map.getBounds(), size = map.getSize();
+  const view = { west: b.getWest(), east: b.getEast(), south: Math.max(b.getSouth(), -85), north: Math.min(b.getNorth(), 85) };
+  const shown = draw.data.ranges.map((r) => r.set);
+  let r;
+  try {
+    r = buildSVG({ data: draw.data, vel: draw.vel, visible: draw.visible, view, projection: $('svgproj').value,
+      width: size.x, scale: settings.scale, ellipses: settings.ellipses, conf: CONFIDENCE[settings.conf] || 1,
+      confLabel: settings.conf === '1' ? '1σ' : '95% confidence', siteNames: settings.siteNames,
+      showOutliers: settings.showOutliers, scaleValue: niceLength(settings.scale), frameLabel: frameLabel(),
+      title: `GNSS velocities: ${shown.map((s) => s.name).join('; ')}`, date: new Date().toISOString().slice(0, 10) });
+  } catch (e) {
+    msg.textContent = e.message;
+    msg.className = 'msg err';
+    return;
+  }
+  if (!r.count) { msg.textContent = 'No sites in view to export.'; msg.className = 'msg err'; return; }
+  msg.textContent = `SVG: ${r.count} sites, ${r.proj.name.replace(/ \(.*/, '')}.`;
+  msg.className = 'msg';
+  const base = shown.length === 1 ? shown[0].name.replace(/\.[^.]+$/, '') : 'velocities';
+  saveFile(new Blob([r.svg], { type: 'image/svg+xml' }),
+    `${base.replace(/[^\w-]+/g, '_')}_${fit ? 'fit' : settings.frame}_${r.proj.id === 'utm' ? 'utm' + r.proj.zone + (r.proj.south ? 'S' : 'N') : r.proj.id}.svg`);
 }
 
 // ------------------------------------------------------------------ start

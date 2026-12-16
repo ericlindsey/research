@@ -181,6 +181,31 @@ translucent panel (bottom sheet on phones), in the style of
    differs from the device's default, so a phone opening a desktop link gets
    the phone scale.
 
+5. **SVG export** (`js/svg.js`, no DOM, so node tests call it; **Download
+   SVG** with a projection select under the Data buttons). `buildSVG` writes
+   the sites drawn on screen (`draw.visible`, the frame, σ filter and outlier
+   setting as shown) whose station is inside the view (`map.getBounds()`,
+   each site on the copy of the world nearest the view centre) and a
+   graticule (`graticuleStep`: 1/2/5… degrees, at most 7 lines a side,
+   labels wrapped to ±180°), for overlay on a map in Illustrator or
+   Inkscape. Projections (`makeProjection`, WGS84): **Plate Carrée** (x =
+   lon, y = lat, EPSG:4326), **Web Mercator** (EPSG:3857, continuous east of
+   180°, where PROJ would wrap), **UTM** (Krüger series to n⁴; zone and
+   hemisphere of the view centre), **Lambert conformal conic** (Snyder;
+   standard parallels at 1/6 and 5/6 of the view's latitudes, rounded to
+   0.1°; refused for a view centred on the equator). The page is as wide in
+   pt as the map in px, so arrows keep their screen length (`scale` pt per
+   mm/yr); each arrow and ellipse is turned to the true east and north at
+   its site (a finite difference of the projection), i.e. drawn in its true
+   azimuth, as GMT's `psvelo` does. Top-level groups with ids, which
+   Illustrator lists by name: `graticule` (meridians, parallels,
+   `neatline`), `graticule_labels`, `ellipses` (if shown), `arrows`,
+   `stations`, `site_names` (if shown), `scale`; each with a sub-group per
+   dataset in its colour, and each arrow a group named after its site
+   (unique, valid XML ids). `<desc>` holds the frame, the projection with its
+   PROJ string (and EPSG code), the view's bounds and the page mapping
+   (projected point → pt), so a basemap can be made to match.
+
 ## Services
 
 - **AWS Open Data Terrain Tiles** (Mapzen/Tilezen Joerd), Terrarium PNGs from
@@ -207,6 +232,7 @@ js/frames.js             rotation vectors, frame transform, rotation fit, fixed-
 js/data.js               parse uploads / bundled CSV / MIDAS files, CSV export
 js/hillshade.js          terrain tiles -> shaded canvas tiles
 js/layers.js             canvas overlays: basemap and velocities, hit testing, point in polygon
+js/svg.js                SVG export: projections (Plate Carrée, Web Mercator, UTM, Lambert conic), graticule
 data/                    default-velocities.csv (built), the two source tables verbatim,
                          china-wang-shen-2020.csv (built) and wang-shen-2020.raw (verbatim),
                          midas-igs20.csv (global; built), the GSRM pole files verbatim,
@@ -217,22 +243,24 @@ tools/                   convert-velocities.py, merge-default.py, build-basemap.
 test/unit.test.mjs       node tests (frames and fits vs NumPy fixture, GSRM plates vs the GSRM file and
                          NGL's plate-fixed files, China data and tie, MIDAS outlier flags vs a brute-force
                          check, fixed-site line, plate motions, parsers,
-                         point in polygon)
+                         point in polygon, SVG projections vs PROJ and the export itself)
 test/frames_reference.py writes test/fixtures/frames.json with NumPy (frame changes, box fits)
 test/ngl_reference.py    writes test/fixtures/ngl-plate-fixed.json from NGL's IGS20 and plate-fixed MIDAS files
-test/fixtures/           frames.json, ngl-plate-fixed.json, midas-sample.txt (raw) and .csv (converted)
+test/svg_reference.py    writes test/fixtures/projections.json with pyproj (projected points, meridian convergence)
+test/fixtures/           frames.json, projections.json, ngl-plate-fixed.json, midas-sample.txt (raw) and .csv (converted)
 test/check.mjs           browser check (Playwright), screenshots to test/out/
 ```
 
 ## Verifying
 
 ```
-node --test test/unit.test.mjs        # 23 tests
+node --test test/unit.test.mjs        # 26 tests
 python3 tools/merge-default.py        # only if a source table or the India pole changes
 python3 tools/update-midas.py         # refresh the global data from NGL (or give it a local midas.IGS.txt), by hand
 python3 tools/convert-wang-shen.py --fit  # rebuild the China CSV; re-check the tie after a MIDAS refresh (needs numpy)
 python3 test/frames_reference.py      # if frames, presets or the default data change (needs numpy)
 python3 test/ngl_reference.py [DIR]   # if the plates change (downloads from NGL without DIR)
+python3 test/svg_reference.py         # if the projections or their parameter rules change (needs pyproj)
 node test/check.mjs                   # headless Chromium, desktop + iPhone 13
 ```
 
@@ -248,7 +276,9 @@ point-in-polygon test finds, tapping one site holds it fixed and a second
 fits a rotation, on a phone tapping three sites fits them with the banner
 clear of the legend and panel, a site named twice
 (CHAU) can be fixed without fixing its namesake (and an untagged key still
-works), the CSV download has every site with its source, an upload with a
+works), the CSV download has every site with its source, the SVG download in each
+projection has one station for each site drawn in view, the named groups and
+graticule labels, the frame as shown, and parses as XML with every arrow, an upload with a
 header, correlations and a bad line is added beside the default data and
 changing its frame moves it, a raw MIDAS file is added too, and both can be
 removed; turning on the global data shows its date and six plate buttons,
@@ -268,7 +298,7 @@ stays held (and at rest) through a reload, and nonsense in the hash is
 ignored; on a phone Eurasia fixed leaves WTZR at rest and the two-entry LHAS
 popup is clear of the legend and the sheet. Then look at the screenshots in
 `test/out/` (desktop India, Sunda, Myanmar-in-Sunda, fixed-site, box drag,
-fit editing, shape drawing, box fit, uploads, global Australia-fixed, outlier popup, three
+fit editing, shape drawing, box fit, the SVG in Plate Carrée and UTM, uploads, global Australia-fixed, outlier popup, three
 datasets, shared-station popup and world copies; phone sheet, collapsed, box mode, tap fit,
 global Eurasia-fixed, shared-station popup and About). For map changes, also
 look at a zoomed-in phone view (seams, label density).
