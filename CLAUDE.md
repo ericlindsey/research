@@ -1,10 +1,13 @@
-# research
+# tools
 
-Eric Lindsey's research website, and interactive web apps for geodetic research
-(GNSS, InSAR, crustal deformation), co-created with AI. It will grow into the
-larger personal/research website; for now the root is a landing page and each
-app lives in its own top-level folder and is fully self-contained, as in the
-`webtools` repo this file was copied from.
+Interactive web apps for geodetic research (GNSS, InSAR, crustal deformation),
+co-created with AI. The repo was called `research` until December 2026; it was
+renamed so that the personal website (repo `ericlindsey/ericlindsey.github.io`,
+planetmechanic.net) keeps its `/research/` page. GitHub Pages serves this repo
+at `ericlindsey.github.io/tools/` (and `planetmechanic.net/tools/` once that
+domain points at the website). The root is a landing page and each app lives
+in its own top-level folder and is fully self-contained, as in the `webtools`
+repo this file was copied from.
 
 ## Repo layout
 
@@ -20,8 +23,6 @@ app lives in its own top-level folder and is fully self-contained, as in the
 
 - **One folder per app.** Nothing in one app's folder may import from another's.
   If code is ever worth sharing, we will create a `/shared` folder deliberately.
-  The same goes for the website pages once they arrive: they must not reach
-  into an app's folder for code (linking to an app is fine).
 - **Static and build-free by default.** An app must run by serving its folder with
   any static file server and opening `index.html`. No bundler, no transpiler, no
   `npm install` needed to use it. Third-party libraries are vendored into the app's
@@ -81,7 +82,7 @@ app's CLAUDE.md lists its own checks.
 - **The owner merges a pull request as soon as it is opened**, to test it on the
   phone from GitHub Pages, unless they say otherwise. So treat each pull request as
   done once opened: before pushing follow-up work, check whether it was merged
-  (`gh api repos/ericlindsey/research/pulls/<n> --jq .merged`). If it was, start
+  (`gh api repos/ericlindsey/tools/pulls/<n> --jq .merged`). If it was, start
   the branch again from the latest `main`, bring over any commits that did not make
   it in, and open a new pull request for them. Never assume a push to a merged
   branch reached `main`.
