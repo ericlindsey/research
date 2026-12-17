@@ -1,6 +1,8 @@
-# research
+# tools
 
-Research website and interactive web apps for geodesy, co-created with AI.
+Interactive web apps for geodesy, co-created with AI, served at
+<https://ericlindsey.github.io/tools/>. (This repo was called `research` until
+December 2026.)
 
 - **[Reference frame explorer](reference-frame-explorer/)**: GNSS velocity
   arrows with error ellipses on a hillshade map, in a reference frame you
